@@ -22,17 +22,29 @@
       </aside>
 
       <section class="editor">
-        <label for="system-prompt">System prompt</label>
-        <textarea id="system-prompt" rows="3" placeholder="Optional system prompt"></textarea>
+        <fieldset id="conversation-panel" class="panel">
+          <legend>Conversation</legend>
+          <label for="system-prompt">System prompt</label>
+          <textarea id="system-prompt" rows="3" placeholder="Optional system prompt"></textarea>
 
-        <h2>Messages</h2>
-        <div id="messages"></div>
-        <div class="row">
-          <button id="add-message" type="button">Add message</button>
-          <button id="clear-conversation" type="button">Clear conversation</button>
-        </div>
+          <h2>Messages</h2>
+          <div id="messages"></div>
+          <div class="row">
+            <button id="add-message" type="button">Add message</button>
+            <button id="clear-conversation" type="button">Clear conversation</button>
+          </div>
+        </fieldset>
 
-        <fieldset>
+        <fieldset id="tools-panel" class="panel">
+          <legend>Tools</legend>
+          <div id="tools"></div>
+          <div class="row">
+            <button id="add-tool" type="button">Add tool</button>
+          </div>
+          <p class="hint">Tools are shown to the model; nothing is executed and there is no follow-up round.</p>
+        </fieldset>
+
+        <fieldset id="generation-panel" class="panel">
           <legend>Generation options</legend>
           <label>
             Max new tokens
@@ -69,20 +81,33 @@
 
       <section id="result-panel" class="result" hidden>
         <h2>Result</h2>
-        <h3>Completion</h3>
-        <pre id="completion-text"></pre>
-        <p id="counts"></p>
-        <h3>Completion tokens</h3>
-        <div id="token-view"></div>
-        <p id="token-detail">Select a token to inspect it.</p>
-        <details>
-          <summary>Prompt tokens</summary>
-          <div id="prompt-token-view"></div>
+        <section class="result-section">
+          <h3>Completion</h3>
+          <pre id="completion-text"></pre>
+          <p id="counts"></p>
+        </section>
+        <section id="tool-calls-section" class="result-section" hidden>
+          <h3>Tool calls</h3>
+          <div id="tool-calls"></div>
+        </section>
+        <section class="result-section">
+          <h3>Tokens</h3>
+          <div id="token-view"></div>
+          <p id="token-detail">Select a token to inspect it.</p>
+        </section>
+        <details id="result-details">
+          <summary>Details</summary>
+          <details>
+            <summary>Prompt tokens</summary>
+            <div id="prompt-token-view"></div>
+          </details>
+          <h3>Rendered chat template</h3>
+          <pre id="rendered-template"></pre>
+          <h3>Options used</h3>
+          <pre id="options-echo"></pre>
+          <h3>Tools</h3>
+          <pre id="tools-echo"></pre>
         </details>
-        <h3>Rendered chat template</h3>
-        <pre id="rendered-template"></pre>
-        <h3>Options used</h3>
-        <pre id="options-echo"></pre>
       </section>
     </main>
 

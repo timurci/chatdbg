@@ -3,7 +3,7 @@ from __future__ import annotations
 import logging
 from dataclasses import asdict
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse
@@ -17,7 +17,9 @@ from chatdbg.types import (
     GenerationError,
     GenerationResult,
     Message,
+    ToolDefinition,
     resolve_generation_options,
+    validate_tool_definitions,
 )
 
 logger = logging.getLogger(__name__)
@@ -58,11 +60,22 @@ class OptionsIn(BaseModel):
     seed: int | None = Field(default=None, ge=0, le=MAX_SEED)
 
 
+class ToolIn(BaseModel):
+    model_config = _STRICT
+
+    name: str = Field(min_length=1, max_length=128)
+    description: str = Field(default="", max_length=2000)
+    parameters: dict[str, Any] = Field(
+        default_factory=lambda: {"type": "object", "properties": {}}
+    )
+
+
 class ChatRequest(BaseModel):
     model_config = _STRICT
 
     messages: list[MessageIn] = Field(min_length=1, max_length=50)
     options: OptionsIn | None = None
+    tools: list[ToolIn] | None = Field(default=None, max_length=20)
 
 
 def _result_to_dict(result: GenerationResult) -> dict:
@@ -74,6 +87,8 @@ def _result_to_dict(result: GenerationResult) -> dict:
         "options": asdict(result.options),
         "model_id": result.model_id,
         "hit_max_new_tokens": result.hit_max_new_tokens,
+        "tools": [asdict(t) for t in result.tools],
+        "tool_calls": [asdict(c) for c in result.tool_calls],
         "prompt_token_count": result.prompt_token_count,
         "completion_token_count": result.completion_token_count,
         "total_token_count": result.total_token_count,
@@ -121,7 +136,23 @@ def create_app(runtime: ChatRuntime) -> FastAPI:
             ) from exc
 
         try:
-            result = runtime.generate(messages, options)
+            tools = validate_tool_definitions(
+                tuple(
+                    ToolDefinition(
+                        name=tool.name,
+                        description=tool.description,
+                        parameters=tool.parameters,
+                    )
+                    for tool in (request.tools or [])
+                )
+            )
+        except ValueError as exc:
+            raise HTTPException(
+                status_code=422, detail=_short_detail(exc, "invalid tools")
+            ) from exc
+
+        try:
+            result = runtime.generate(messages, options, tools)
         except ChatTemplateMissingError as exc:
             raise HTTPException(
                 status_code=422,

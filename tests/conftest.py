@@ -7,6 +7,7 @@ from fastapi.testclient import TestClient
 
 from chatdbg.app import create_app
 from chatdbg.tokens import segment_ids
+from chatdbg.toolcalls import parse_tool_calls
 from chatdbg.types import (
     ChatTemplateMissingError,
     GenerationError,
@@ -14,6 +15,7 @@ from chatdbg.types import (
     GenerationResult,
     Message,
     ModelInfo,
+    ToolDefinition,
 )
 
 SPECIAL_TEXT: dict[int, str] = {0: "<s>", 1: "</s>"}
@@ -27,13 +29,16 @@ class FakeRuntime:
         *,
         fail_mode: str | None = None,
         default_options: GenerationOptions | None = None,
+        completion_text: str | None = None,
     ) -> None:
         self.fail_mode = fail_mode
         self._default_options = default_options
+        self._completion_text = completion_text
         self._vocab: dict[str, int] = {}
         self._reverse: dict[int, str] = {}
         self.last_messages: tuple[Message, ...] | None = None
         self.last_options: GenerationOptions | None = None
+        self.last_tools: tuple[ToolDefinition, ...] = ()
         self.calls = 0
 
     def info(self) -> ModelInfo:
@@ -66,10 +71,12 @@ class FakeRuntime:
         self,
         messages: tuple[Message, ...],
         options: GenerationOptions,
+        tools: tuple[ToolDefinition, ...] = (),
     ) -> GenerationResult:
         self.calls += 1
         self.last_messages = tuple(messages)
         self.last_options = options
+        self.last_tools = tuple(tools)
         if self.fail_mode == "template":
             raise ChatTemplateMissingError("fake model has no chat template")
         if self.fail_mode == "generation":
@@ -79,7 +86,10 @@ class FakeRuntime:
 
         prompt_text = "\n".join(f"{m.role}: {m.content}" for m in messages)
         prompt_ids = self._encode(prompt_text)
-        completion_ids = self._encode("Hello world") + [1]
+        if self._completion_text is None:
+            completion_ids = self._encode("Hello world") + [1]
+        else:
+            completion_ids = self._encode(self._completion_text)
         prompt_tokens = tuple(
             segment_ids(
                 prompt_ids, decode_one=self._decode_one, is_special=self._is_special
@@ -106,6 +116,8 @@ class FakeRuntime:
             options=options,
             model_id="fake-model",
             hit_max_new_tokens=hit_max,
+            tools=tuple(tools),
+            tool_calls=parse_tool_calls(completion_text),
         )
 
 

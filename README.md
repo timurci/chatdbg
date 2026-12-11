@@ -35,3 +35,16 @@ ignored with a startup warning — fall back to the built-in defaults
 (256 new tokens, sampling on, temperature 0.7, top_p 0.9, top_k 0,
 repetition penalty 1.0, no seed). All defaults remain visible and
 editable; restart the server to pick up a different model's defaults.
+
+## Mock tools
+
+You can define tools per session (name, description, and parameters as a
+JSON Schema) in the Tools panel. The definitions are passed to the model
+through the chat template's `tools=` argument in the standard
+`{"type": "function", "function": {...}}` shape — they are shown to the
+model for observation only: nothing is executed, there is no mock result
+and no follow-up generation round. If a model's chat template ignores
+`tools=`, the rendered template will show no tool definitions, which is
+itself the observable answer. Any tool calls parsed from the completion
+are a heuristic display over the raw completion; the raw completion and
+token views remain authoritative.

@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+import copy
+import json
 from collections.abc import Mapping, Sequence
 from dataclasses import asdict, dataclass, field
-from typing import Literal, Protocol
+from typing import Any, Literal, Protocol
 
 Role = Literal["system", "user", "assistant"]
 
@@ -71,6 +73,68 @@ def resolve_generation_options(
 
 
 @dataclass(frozen=True, slots=True)
+class ToolDefinition:
+    name: str
+    description: str = ""
+    parameters: dict[str, Any] = field(
+        default_factory=lambda: {"type": "object", "properties": {}}
+    )
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.name, str):
+            raise ValueError("tool name must be a string")
+        name = self.name.strip()
+        if not name:
+            raise ValueError("tool name must not be empty")
+        if len(name) > 128:
+            raise ValueError("tool name must be at most 128 characters")
+        if any(character.isspace() for character in name):
+            raise ValueError("tool name must not contain whitespace")
+        object.__setattr__(self, "name", name)
+        if not isinstance(self.description, str):
+            raise ValueError("tool description must be a string")
+        if not isinstance(self.parameters, Mapping):
+            raise ValueError("tool parameters must be an object")
+        parameters = copy.deepcopy(dict(self.parameters))
+        try:
+            json.dumps(parameters, allow_nan=False)
+        except (TypeError, ValueError) as exc:
+            raise ValueError(
+                "tool parameters must be JSON-encodable with finite numbers"
+            ) from exc
+        object.__setattr__(self, "parameters", parameters)
+
+    def to_template_dict(self) -> dict[str, Any]:
+        return {
+            "type": "function",
+            "function": {
+                "name": self.name,
+                "description": self.description,
+                "parameters": copy.deepcopy(self.parameters),
+            },
+        }
+
+
+def validate_tool_definitions(
+    tools: Sequence[ToolDefinition],
+) -> tuple[ToolDefinition, ...]:
+    result = tuple(tools)
+    seen: set[str] = set()
+    for tool in result:
+        if tool.name in seen:
+            raise ValueError(f"duplicate tool name: {tool.name!r}")
+        seen.add(tool.name)
+    return result
+
+
+@dataclass(frozen=True, slots=True)
+class ToolCall:
+    name: str
+    arguments: dict[str, Any] = field(default_factory=dict)
+    raw: str = ""
+
+
+@dataclass(frozen=True, slots=True)
 class TokenPiece:
     index: int
     id: int
@@ -88,6 +152,8 @@ class GenerationResult:
     options: GenerationOptions
     model_id: str
     hit_max_new_tokens: bool
+    tools: tuple[ToolDefinition, ...] = ()
+    tool_calls: tuple[ToolCall, ...] = ()
 
     @property
     def prompt_token_count(self) -> int:
@@ -113,7 +179,10 @@ class ChatRuntime(Protocol):
     def info(self) -> ModelInfo: ...
 
     def generate(
-        self, messages: Sequence[Message], options: GenerationOptions
+        self,
+        messages: Sequence[Message],
+        options: GenerationOptions,
+        tools: Sequence[ToolDefinition] = (),
     ) -> GenerationResult: ...
 
 

@@ -38,12 +38,6 @@ header {
   align-items: start;
 }
 
-@media (max-width: 900px) {
-  .layout {
-    grid-template-columns: 1fr;
-  }
-}
-
 #session-list {
   list-style: none;
   padding: 0;
@@ -80,14 +74,25 @@ textarea {
   align-items: start;
 }
 
-fieldset {
+.panel {
+  margin: 1rem 0;
+  padding: 0.75rem 1rem 1rem;
+  border: 1px solid #ddd;
+  border-radius: 6px;
+}
+
+.panel legend {
+  font-weight: 600;
+  padding: 0 0.3rem;
+}
+
+#generation-panel {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 0.5rem 1rem;
-  margin: 1rem 0;
 }
 
-fieldset label {
+#generation-panel label {
   display: flex;
   flex-direction: column;
   gap: 0.2rem;
@@ -165,4 +170,79 @@ pre {
 
 details {
   margin-top: 0.75rem;
+}
+
+.hint {
+  color: #555;
+  font-size: 0.9rem;
+  margin: 0.25rem 0 0;
+}
+
+.tool-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr auto;
+  grid-template-areas:
+    "tool-name tool-description tool-delete"
+    "tool-parameters tool-parameters tool-parameters";
+  gap: 0.4rem;
+  margin-bottom: 0.6rem;
+  align-items: start;
+}
+
+.tool-name {
+  grid-area: tool-name;
+}
+
+.tool-description {
+  grid-area: tool-description;
+}
+
+.tool-parameters {
+  grid-area: tool-parameters;
+}
+
+.tool-delete {
+  grid-area: tool-delete;
+}
+
+.tool-row input {
+  width: 100%;
+  font: inherit;
+  padding: 0.35rem;
+}
+
+.tool-row textarea {
+  font-family: ui-monospace, monospace;
+}
+
+@media (max-width: 900px) {
+  .layout {
+    grid-template-columns: 1fr;
+  }
+
+  .tool-row {
+    grid-template-columns: 1fr;
+    grid-template-areas:
+      "tool-name"
+      "tool-description"
+      "tool-parameters"
+      "tool-delete";
+  }
+}
+
+.result-section {
+  margin-bottom: 1rem;
+}
+
+.tool-call {
+  border: 1px solid #ddd;
+  border-radius: 6px;
+  background: #fbfbff;
+  padding: 0.6rem 0.8rem;
+  margin-bottom: 0.6rem;
+}
+
+.tool-call strong {
+  display: block;
+  margin-bottom: 0.3rem;
 }

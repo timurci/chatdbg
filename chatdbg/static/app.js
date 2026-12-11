@@ -23,6 +23,7 @@ function createSession() {
     name: `Session ${sessionCounter}`,
     systemPrompt: "",
     messages: [{ role: "user", content: "" }],
+    tools: [],
     options: { ...DEFAULT_OPTIONS },
     result: null,
   };
@@ -158,6 +159,118 @@ function renderMessages() {
   });
 }
 
+function formatToolParameters(parameters) {
+  const text = typeof parameters === "string" ? parameters : JSON.stringify(parameters);
+  try {
+    const parsed = JSON.parse(text);
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+      return JSON.stringify(parsed, null, 2);
+    }
+  } catch {
+    // Keep the user's in-progress text as-is.
+  }
+  return text;
+}
+
+function renderTools() {
+  const container = $("tools");
+  container.replaceChildren();
+  const session = activeSession();
+  if (!session) return;
+  if (!Array.isArray(session.tools)) session.tools = [];
+
+  session.tools.forEach((tool, index) => {
+    const row = document.createElement("div");
+    row.className = "tool-row";
+
+    const nameInput = document.createElement("input");
+    nameInput.className = "tool-name";
+    nameInput.type = "text";
+    nameInput.placeholder = "Tool name";
+    nameInput.value = tool.name || "";
+    nameInput.addEventListener("input", () => {
+      tool.name = nameInput.value;
+    });
+
+    const descriptionInput = document.createElement("input");
+    descriptionInput.className = "tool-description";
+    descriptionInput.type = "text";
+    descriptionInput.placeholder = "Description";
+    descriptionInput.value = tool.description || "";
+    descriptionInput.addEventListener("input", () => {
+      tool.description = descriptionInput.value;
+    });
+
+    const parametersInput = document.createElement("textarea");
+    parametersInput.className = "tool-parameters";
+    parametersInput.rows = 3;
+    parametersInput.placeholder = "Parameters JSON Schema";
+    parametersInput.value = formatToolParameters(
+      tool.parameters === undefined
+        ? '{"type":"object","properties":{}}'
+        : tool.parameters,
+    );
+    parametersInput.addEventListener("input", () => {
+      tool.parameters = parametersInput.value;
+    });
+
+    const deleteButton = document.createElement("button");
+    deleteButton.className = "tool-delete";
+    deleteButton.type = "button";
+    deleteButton.textContent = "Delete";
+    deleteButton.setAttribute("aria-label", `Delete tool ${index + 1}`);
+    deleteButton.addEventListener("click", () => {
+      session.tools.splice(index, 1);
+      renderTools();
+    });
+
+    row.append(nameInput, descriptionInput, parametersInput, deleteButton);
+    container.appendChild(row);
+  });
+}
+
+function readTools() {
+  const session = activeSession();
+  if (!session || !Array.isArray(session.tools)) return [];
+  const seen = new Set();
+  return session.tools.map((tool, index) => {
+    const label = `Tool ${index + 1}`;
+    const name = (tool.name || "").trim();
+    if (name === "") {
+      throw new Error(`${label} needs a name.`);
+    }
+    if (seen.has(name)) {
+      throw new Error(`Duplicate tool name "${name}".`);
+    }
+    seen.add(name);
+
+    const parametersText =
+      typeof tool.parameters === "string"
+        ? tool.parameters
+        : JSON.stringify(tool.parameters || {});
+    let parameters;
+    try {
+      parameters = JSON.parse(parametersText);
+    } catch (error) {
+      throw new Error(
+        `${label} (${name}) has invalid parameters JSON: ${error.message}`,
+      );
+    }
+    if (
+      parameters === null ||
+      typeof parameters !== "object" ||
+      Array.isArray(parameters)
+    ) {
+      throw new Error(`${label} (${name}) parameters must be a JSON object.`);
+    }
+    return {
+      name,
+      description: tool.description || "",
+      parameters,
+    };
+  });
+}
+
 function renderResult(result) {
   $("result-panel").hidden = false;
   $("completion-text").textContent = result.completion_text;
@@ -168,6 +281,36 @@ function renderResult(result) {
     (result.hit_max_new_tokens ? " · hit max_new_tokens" : "");
   $("rendered-template").textContent = result.prompt_text;
   $("options-echo").textContent = JSON.stringify(result.options, null, 2);
+  $("tools-echo").textContent = JSON.stringify(result.tools ?? [], null, 2);
+
+  const toolCallsSection = $("tool-calls-section");
+  const toolCallsContainer = $("tool-calls");
+  toolCallsContainer.replaceChildren();
+  if (Array.isArray(result.tool_calls) && result.tool_calls.length > 0) {
+    toolCallsSection.hidden = false;
+    result.tool_calls.forEach((call) => {
+      const card = document.createElement("div");
+      card.className = "tool-call";
+
+      const name = document.createElement("strong");
+      name.textContent = call.name;
+
+      const argumentsPre = document.createElement("pre");
+      argumentsPre.textContent = JSON.stringify(call.arguments ?? {}, null, 2);
+
+      const rawDetails = document.createElement("details");
+      const rawSummary = document.createElement("summary");
+      rawSummary.textContent = "Raw matched text";
+      const rawPre = document.createElement("pre");
+      rawPre.textContent = call.raw || "";
+      rawDetails.append(rawSummary, rawPre);
+
+      card.append(name, argumentsPre, rawDetails);
+      toolCallsContainer.appendChild(card);
+    });
+  } else {
+    toolCallsSection.hidden = true;
+  }
 
   const tokenView = $("token-view");
   tokenView.replaceChildren();
@@ -203,6 +346,7 @@ function renderEditor() {
   $("system-prompt").value = session.systemPrompt;
   writeOptions(session.options);
   renderMessages();
+  renderTools();
   if (session.result) {
     renderResult(session.result);
   } else {
@@ -268,16 +412,28 @@ async function send() {
     return;
   }
 
+  let tools;
+  try {
+    tools = readTools();
+  } catch (error) {
+    showError(error && error.message ? error.message : String(error));
+    return;
+  }
+
   hideError();
   const sendButton = $("send");
   sendButton.disabled = true;
   sendButton.textContent = "Sending…";
 
   try {
+    const payload = { messages, options: session.options };
+    if (tools.length > 0) {
+      payload.tools = tools;
+    }
     const response = await fetch("/api/chat", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ messages, options: session.options }),
+      body: JSON.stringify(payload),
     });
 
     let data = null;
@@ -333,6 +489,18 @@ $("add-message").addEventListener("click", () => {
   if (!session) return;
   session.messages.push({ role: "user", content: "" });
   renderMessages();
+});
+
+$("add-tool").addEventListener("click", () => {
+  const session = activeSession();
+  if (!session) return;
+  if (!Array.isArray(session.tools)) session.tools = [];
+  session.tools.push({
+    name: "",
+    description: "",
+    parameters: '{"type":"object","properties":{}}',
+  });
+  renderTools();
 });
 
 $("clear-conversation").addEventListener("click", () => {

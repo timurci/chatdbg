@@ -7,6 +7,7 @@ from dataclasses import asdict
 from typing import Any
 
 from chatdbg.tokens import segment_ids
+from chatdbg.toolcalls import parse_tool_calls
 from chatdbg.types import (
     ChatTemplateMissingError,
     GenerationError,
@@ -14,6 +15,7 @@ from chatdbg.types import (
     GenerationResult,
     Message,
     ModelInfo,
+    ToolDefinition,
 )
 
 logger = logging.getLogger(__name__)
@@ -202,13 +204,19 @@ class HuggingFaceRuntime:
         )
 
     def generate(
-        self, messages: Sequence[Message], options: GenerationOptions
+        self,
+        messages: Sequence[Message],
+        options: GenerationOptions,
+        tools: Sequence[ToolDefinition] = (),
     ) -> GenerationResult:
         with self._lock:
-            return self._generate_locked(messages, options)
+            return self._generate_locked(messages, options, tools)
 
     def _generate_locked(
-        self, messages: Sequence[Message], options: GenerationOptions
+        self,
+        messages: Sequence[Message],
+        options: GenerationOptions,
+        tools: Sequence[ToolDefinition],
     ) -> GenerationResult:
         tokenizer = self._tokenizer
         try:
@@ -216,8 +224,16 @@ class HuggingFaceRuntime:
                 {"role": message.role, "content": message.content}
                 for message in messages
             ]
+            template_kwargs: dict[str, Any] = {
+                "tokenize": False,
+                "add_generation_prompt": True,
+            }
+            if tools:
+                template_kwargs["tools"] = [
+                    tool.to_template_dict() for tool in tools
+                ]
             prompt_text = tokenizer.apply_chat_template(
-                message_dicts, tokenize=False, add_generation_prompt=True
+                message_dicts, **template_kwargs
             )
 
             encoded = tokenizer(prompt_text, return_tensors="pt")
@@ -293,6 +309,8 @@ class HuggingFaceRuntime:
                 options=options,
                 model_id=self._model_id,
                 hit_max_new_tokens=hit_max_new_tokens,
+                tools=tuple(tools),
+                tool_calls=parse_tool_calls(completion_text),
             )
         except (ChatTemplateMissingError, GenerationError):
             raise

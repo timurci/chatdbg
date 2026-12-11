@@ -5,7 +5,7 @@ from conftest import FakeRuntime
 from fastapi.testclient import TestClient
 
 from chatdbg.app import create_app
-from chatdbg.types import GenerationOptions
+from chatdbg.types import GenerationOptions, ToolDefinition
 
 REQUIRED_UI_IDS = [
     "session-list",
@@ -31,6 +31,15 @@ REQUIRED_UI_IDS = [
     "opt-top-k",
     "opt-repetition-penalty",
     "opt-seed",
+    "conversation-panel",
+    "tools-panel",
+    "generation-panel",
+    "tools",
+    "add-tool",
+    "tool-calls-section",
+    "tool-calls",
+    "result-details",
+    "tools-echo",
 ]
 
 DEFAULT_OPTIONS = {
@@ -298,6 +307,144 @@ def test_chat_accepts_seed_at_max(client: TestClient) -> None:
     assert response.json()["options"]["seed"] == MAX_SEED
 
 
+def _weather_tool_payload() -> dict:
+    return {
+        "name": "get_weather",
+        "description": "Get current weather for a city",
+        "parameters": {
+            "type": "object",
+            "properties": {"city": {"type": "string"}},
+            "required": ["city"],
+        },
+    }
+
+
+def test_chat_with_tools_echoes_tools_and_records_last_tools() -> None:
+    runtime = FakeRuntime()
+    client = TestClient(create_app(runtime))
+    payload = _weather_tool_payload()
+    response = client.post(
+        "/api/chat",
+        json={"messages": _messages(), "tools": [payload]},
+    )
+    assert response.status_code == 200
+    body = response.json()
+    assert body["tools"] == [payload]
+    assert body["tool_calls"] == []
+    assert runtime.last_tools == (
+        ToolDefinition(
+            name="get_weather",
+            description="Get current weather for a city",
+            parameters=payload["parameters"],
+        ),
+    )
+
+
+def test_chat_with_tools_and_tool_call_completion_echoes_tool_calls() -> None:
+    completion = (
+        '<tool_call>{"name": "get_weather", '
+        '"arguments": {"city": "Paris"}}</tool_call>'
+    )
+    runtime = FakeRuntime(completion_text=completion)
+    client = TestClient(create_app(runtime))
+    response = client.post(
+        "/api/chat",
+        json={"messages": _messages(), "tools": [_weather_tool_payload()]},
+    )
+    assert response.status_code == 200
+    body = response.json()
+    assert body["completion_text"] == completion
+    assert body["tools"] == [_weather_tool_payload()]
+    assert body["tool_calls"] == [
+        {
+            "name": "get_weather",
+            "arguments": {"city": "Paris"},
+            "raw": completion,
+        }
+    ]
+
+
+def test_chat_without_tools_returns_empty_tools_and_calls() -> None:
+    runtime = FakeRuntime()
+    client = TestClient(create_app(runtime))
+    response = client.post("/api/chat", json={"messages": _messages()})
+    assert response.status_code == 200
+    body = response.json()
+    assert body["tools"] == []
+    assert body["tool_calls"] == []
+    assert runtime.last_tools == ()
+
+
+def test_chat_tool_defaults_and_name_stripping() -> None:
+    runtime = FakeRuntime()
+    client = TestClient(create_app(runtime))
+    response = client.post(
+        "/api/chat",
+        json={
+            "messages": _messages(),
+            "tools": [{"name": "  ping  "}],
+        },
+    )
+    assert response.status_code == 200
+    assert response.json()["tools"] == [
+        {
+            "name": "ping",
+            "description": "",
+            "parameters": {"type": "object", "properties": {}},
+        }
+    ]
+    assert runtime.last_tools == (ToolDefinition(name="ping"),)
+
+
+@pytest.mark.parametrize(
+    "tools",
+    [
+        # duplicate names
+        [
+            {"name": "dup", "parameters": {"type": "object", "properties": {}}},
+            {"name": "dup", "parameters": {"type": "object", "properties": {}}},
+        ],
+        # duplicate after stripping
+        [
+            {"name": " dup "},
+            {"name": "dup"},
+        ],
+        # whitespace-only name
+        [{"name": "   "}],
+        # name with internal whitespace
+        [{"name": "get weather"}],
+        # parameters as list / string / scalar
+        [{"name": "t", "parameters": []}],
+        [{"name": "t", "parameters": "{}"}],
+        [{"name": "t", "parameters": 42}],
+        [{"name": "t", "parameters": None}],
+        # unknown field inside a tool object
+        [{"name": "t", "bogus": 1}],
+        # missing name
+        [{"description": "no name"}],
+        # name too long
+        [{"name": "x" * 129}],
+        # description too long (boundary model limit)
+        [{"name": "t", "description": "x" * 2001}],
+    ],
+)
+def test_chat_rejects_invalid_tools(client: TestClient, tools: list) -> None:
+    response = client.post(
+        "/api/chat",
+        json={"messages": _messages(), "tools": tools},
+    )
+    assert response.status_code == 422
+
+
+def test_chat_rejects_twenty_one_tools(client: TestClient) -> None:
+    tools = [{"name": f"tool_{index}"} for index in range(21)]
+    response = client.post(
+        "/api/chat",
+        json={"messages": _messages(), "tools": tools},
+    )
+    assert response.status_code == 422
+
+
 def test_chat_template_missing_maps_to_422() -> None:
     client = TestClient(create_app(FakeRuntime(fail_mode="template")))
     response = client.post("/api/chat", json={"messages": _messages()})
@@ -317,7 +464,7 @@ def test_generation_error_detail_is_bounded() -> None:
     from chatdbg.types import GenerationError
 
     class LongErrorRuntime(FakeRuntime):
-        def generate(self, messages, options):
+        def generate(self, messages, options, tools=()):
             raise GenerationError("X" * 5000)
 
     client = TestClient(create_app(LongErrorRuntime()))
@@ -403,10 +550,15 @@ def test_static_assets_served(client: TestClient) -> None:
     assert "token-detail" in script.text
     assert "default_options" in script.text
     assert "/api/model-info" in script.text
+    assert "renderTools" in script.text
+    assert "readTools" in script.text
+    assert "tool_calls" in script.text
 
     styles = client.get("/static/styles.css")
     assert styles.status_code == 200
     assert ".token" in styles.text
+    assert ".tool-row" in styles.text
+    assert ".tool-call" in styles.text
 
 
 # --- CLI (parser / main guard, without serving) ---------------------------

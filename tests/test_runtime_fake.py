@@ -11,6 +11,8 @@ from chatdbg.types import (
     GenerationError,
     GenerationOptions,
     Message,
+    ToolCall,
+    ToolDefinition,
 )
 
 
@@ -167,6 +169,107 @@ def test_generate_slicing_counts_and_template_call() -> None:
     assert [p.index for p in result.completion_tokens] == [0, 1, 2]
     assert result.model_id == "fake/model"
     assert result.hit_max_new_tokens is False
+    assert result.tools == ()
+    assert result.tool_calls == ()
+
+
+def _weather_tool() -> ToolDefinition:
+    return ToolDefinition(
+        name="get_weather",
+        description="Get current weather for a city",
+        parameters={
+            "type": "object",
+            "properties": {"city": {"type": "string"}},
+            "required": ["city"],
+        },
+    )
+
+
+def test_generate_with_tools_passes_template_dicts() -> None:
+    runtime, tokenizer, _model = make_runtime()
+    tool = _weather_tool()
+    result = runtime.generate(
+        MESSAGES,
+        GenerationOptions(do_sample=False, max_new_tokens=16),
+        tools=[tool],
+    )
+
+    _messages_arg, kwargs = tokenizer.apply_calls[0]
+    assert kwargs == {
+        "tokenize": False,
+        "add_generation_prompt": True,
+        "tools": [tool.to_template_dict()],
+    }
+    assert result.tools == (tool,)
+
+
+def test_generate_without_tools_omits_tools_kwarg() -> None:
+    runtime, tokenizer, _model = make_runtime()
+    result = runtime.generate(
+        MESSAGES,
+        GenerationOptions(do_sample=False, max_new_tokens=16),
+        tools=(),
+    )
+    _messages_arg, kwargs = tokenizer.apply_calls[0]
+    assert kwargs == {"tokenize": False, "add_generation_prompt": True}
+    assert result.tools == ()
+    assert result.tool_calls == ()
+
+
+def test_generate_parses_tool_calls_from_completion() -> None:
+    completion = (
+        '<tool_call>{"name": "get_weather", '
+        '"arguments": {"city": "Paris"}}</tool_call>'
+    )
+    runtime, _tokenizer, _model = make_runtime(
+        completion_ids=[ord(ch) for ch in completion]
+    )
+    tool = _weather_tool()
+    result = runtime.generate(
+        MESSAGES,
+        GenerationOptions(do_sample=False, max_new_tokens=64),
+        tools=[tool],
+    )
+    assert result.completion_text == completion
+    assert result.tools == (tool,)
+    assert result.tool_calls == (
+        ToolCall(
+            name="get_weather",
+            arguments={"city": "Paris"},
+            raw=completion,
+        ),
+    )
+
+
+def test_generate_no_tool_call_in_completion_yields_empty_calls() -> None:
+    runtime, _tokenizer, _model = make_runtime()
+    result = runtime.generate(
+        MESSAGES,
+        GenerationOptions(do_sample=False, max_new_tokens=16),
+        tools=[_weather_tool()],
+    )
+    assert result.tool_calls == ()
+    assert result.tools == (_weather_tool(),)
+
+
+class _ToolsRejectingTokenizer(FakeTokenizer):
+    def apply_chat_template(self, messages, **kwargs):
+        self.apply_calls.append((messages, kwargs))
+        if "tools" in kwargs:
+            raise ValueError("apply_chat_template() got an unexpected 'tools' kwarg")
+        return super().apply_chat_template(messages, **kwargs)
+
+
+def test_tools_kwarg_template_error_wrapped_as_generation_error() -> None:
+    runtime = HuggingFaceRuntime(
+        _ToolsRejectingTokenizer(), FakeModel(), model_id="fake/model", device="cpu"
+    )
+    with pytest.raises(GenerationError, match="unexpected 'tools'"):
+        runtime.generate(
+            MESSAGES,
+            GenerationOptions(do_sample=False, max_new_tokens=8),
+            tools=[_weather_tool()],
+        )
 
 
 def test_greedy_omits_sampling_kwargs() -> None:
