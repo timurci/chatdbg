@@ -1,0 +1,152 @@
+from __future__ import annotations
+
+import logging
+from dataclasses import asdict
+from pathlib import Path
+from typing import Literal
+
+from fastapi import FastAPI, HTTPException
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, ConfigDict, Field
+
+from chat_debug.types import (
+    MAX_SEED,
+    ChatRuntime,
+    ChatTemplateMissingError,
+    GenerationError,
+    GenerationOptions,
+    GenerationResult,
+    Message,
+)
+
+logger = logging.getLogger(__name__)
+
+STATIC_DIR = Path(__file__).resolve().parent / "static"
+
+REQUIRED_STATIC_FILES = ("index.html", "app.js", "styles.css")
+
+MAX_DETAIL_LENGTH = 500
+
+_STRICT = ConfigDict(strict=True, extra="forbid")
+
+
+def _short_detail(exc: Exception, fallback: str) -> str:
+    """Bound exception text for the HTTP body; full traceback stays server-side."""
+    text = str(exc) or fallback
+    if len(text) > MAX_DETAIL_LENGTH:
+        return text[: MAX_DETAIL_LENGTH - 3] + "..."
+    return text
+
+
+class MessageIn(BaseModel):
+    model_config = _STRICT
+
+    role: Literal["system", "user", "assistant"]
+    content: str = Field(min_length=1, max_length=20000)
+
+
+class OptionsIn(BaseModel):
+    model_config = _STRICT
+
+    max_new_tokens: int = Field(default=256, ge=1, le=4096)
+    do_sample: bool = True
+    temperature: float = Field(default=0.7, ge=0.0, le=2.0)
+    top_p: float = Field(default=0.9, ge=0.01, le=1.0)
+    top_k: int = Field(default=0, ge=0, le=1000)
+    repetition_penalty: float = Field(default=1.0, ge=0.1, le=5.0)
+    seed: int | None = Field(default=None, ge=0, le=MAX_SEED)
+
+
+class ChatRequest(BaseModel):
+    model_config = _STRICT
+
+    messages: list[MessageIn] = Field(min_length=1, max_length=50)
+    options: OptionsIn | None = None
+
+
+def _result_to_dict(result: GenerationResult) -> dict:
+    return {
+        "prompt_text": result.prompt_text,
+        "prompt_tokens": [asdict(piece) for piece in result.prompt_tokens],
+        "completion_tokens": [asdict(piece) for piece in result.completion_tokens],
+        "completion_text": result.completion_text,
+        "options": asdict(result.options),
+        "model_id": result.model_id,
+        "hit_max_new_tokens": result.hit_max_new_tokens,
+        "prompt_token_count": result.prompt_token_count,
+        "completion_token_count": result.completion_token_count,
+        "total_token_count": result.total_token_count,
+    }
+
+
+def create_app(runtime: ChatRuntime) -> FastAPI:
+    app = FastAPI(title="chat-debug")
+
+    @app.get("/api/health")
+    def health() -> dict:
+        return {"status": "ok"}
+
+    @app.get("/api/model-info")
+    def model_info() -> dict:
+        info = runtime.info()
+        return {"model_id": info.model_id, "device": info.device}
+
+    @app.post("/api/chat")
+    def chat(request: ChatRequest) -> dict:
+        system_count = sum(1 for m in request.messages if m.role == "system")
+        if system_count > 1 or (
+            system_count == 1 and request.messages[0].role != "system"
+        ):
+            raise HTTPException(
+                status_code=422,
+                detail="at most one system message is allowed and it must be first",
+            )
+
+        messages = tuple(
+            Message(role=m.role, content=m.content) for m in request.messages
+        )
+        options_data = request.options.model_dump() if request.options else {}
+        try:
+            options = GenerationOptions(**options_data)
+        except ValueError as exc:
+            raise HTTPException(
+                status_code=422, detail=_short_detail(exc, "invalid options")
+            ) from exc
+
+        try:
+            result = runtime.generate(messages, options)
+        except ChatTemplateMissingError as exc:
+            raise HTTPException(
+                status_code=422,
+                detail=_short_detail(exc, "model has no chat template"),
+            ) from exc
+        except GenerationError as exc:
+            logger.exception("generation failed")
+            raise HTTPException(
+                status_code=500,
+                detail=_short_detail(exc, "generation failed"),
+            ) from exc
+        except ValueError as exc:
+            raise HTTPException(
+                status_code=422, detail=_short_detail(exc, "invalid request")
+            ) from exc
+
+        return _result_to_dict(result)
+
+    index_file = STATIC_DIR / "index.html"
+    missing_static = [
+        name for name in REQUIRED_STATIC_FILES if not (STATIC_DIR / name).is_file()
+    ]
+    if missing_static:
+        raise RuntimeError(
+            f"static UI missing: {', '.join(missing_static)} not found in "
+            f"{STATIC_DIR}; chat-debug installation is incomplete"
+        )
+    app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
+
+    @app.get("/")
+    def index():
+        return FileResponse(index_file)
+
+    return app

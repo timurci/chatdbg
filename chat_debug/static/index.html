@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Chat Debug</title>
+    <link rel="stylesheet" href="/static/styles.css" />
+  </head>
+  <body>
+    <header>
+      <h1>Chat Debug</h1>
+      <p id="model-info">Loading model info…</p>
+    </header>
+
+    <div id="error-banner" hidden role="alert"></div>
+
+    <main class="layout">
+      <aside class="sessions">
+        <h2>Sessions</h2>
+        <ul id="session-list"></ul>
+        <button id="new-session" type="button">New session</button>
+      </aside>
+
+      <section class="editor">
+        <label for="system-prompt">System prompt</label>
+        <textarea id="system-prompt" rows="3" placeholder="Optional system prompt"></textarea>
+
+        <h2>Messages</h2>
+        <div id="messages"></div>
+        <div class="row">
+          <button id="add-message" type="button">Add message</button>
+          <button id="clear-conversation" type="button">Clear conversation</button>
+        </div>
+
+        <fieldset>
+          <legend>Generation options</legend>
+          <label>
+            Max new tokens
+            <input id="opt-max-new-tokens" type="number" min="1" max="4096" step="1" value="256" />
+          </label>
+          <label>
+            Sample (do_sample)
+            <input id="opt-do-sample" type="checkbox" checked />
+          </label>
+          <label>
+            Temperature
+            <input id="opt-temperature" type="number" min="0" max="2" step="0.1" value="0.7" />
+          </label>
+          <label>
+            Top p
+            <input id="opt-top-p" type="number" min="0.01" max="1" step="0.01" value="0.9" />
+          </label>
+          <label>
+            Top k (0 = disabled)
+            <input id="opt-top-k" type="number" min="0" max="1000" step="1" value="0" />
+          </label>
+          <label>
+            Repetition penalty
+            <input id="opt-repetition-penalty" type="number" min="0.1" max="5" step="0.1" value="1.0" />
+          </label>
+          <label>
+            Seed (blank = random)
+            <input id="opt-seed" type="number" min="0" step="1" placeholder="random" />
+          </label>
+        </fieldset>
+
+        <button id="send" type="button">Send</button>
+      </section>
+
+      <section id="result-panel" class="result" hidden>
+        <h2>Result</h2>
+        <h3>Completion</h3>
+        <pre id="completion-text"></pre>
+        <p id="counts"></p>
+        <h3>Completion tokens</h3>
+        <div id="token-view"></div>
+        <p id="token-detail">Select a token to inspect it.</p>
+        <details>
+          <summary>Prompt tokens</summary>
+          <div id="prompt-token-view"></div>
+        </details>
+        <h3>Rendered chat template</h3>
+        <pre id="rendered-template"></pre>
+        <h3>Options used</h3>
+        <pre id="options-echo"></pre>
+      </section>
+    </main>
+
+    <script src="/static/app.js"></script>
+  </body>
+</html>

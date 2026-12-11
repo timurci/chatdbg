@@ -1,0 +1,40 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "chat-debug"
+version = "0.1.0"
+description = "Local Hugging Face chat token inspector"
+readme = "README.md"
+requires-python = ">=3.11,<3.13"
+dependencies = [
+  "fastapi",
+  "uvicorn[standard]",
+  "transformers",
+  "torch",
+]
+
+[project.scripts]
+chat-debug = "chat_debug.cli:main"
+
+[dependency-groups]
+dev = [
+  "pytest",
+  "httpx",
+  "ruff>=0.17.6",
+]
+
+[tool.hatch.build.targets.wheel]
+packages = ["chat_debug"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+target-version = "py311"
+
+# Explicit rule set (not ruff's expanding defaults): domain validation raises
+# ValueError by contract (mapped to HTTP 422), so TRY004 must not fire here.
+[tool.ruff.lint]
+select = ["E", "F", "UP"]
