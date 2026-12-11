@@ -2,7 +2,7 @@
 
 const $ = (id) => document.getElementById(id);
 
-const DEFAULT_OPTIONS = {
+let DEFAULT_OPTIONS = {
   max_new_tokens: 256,
   do_sample: true,
   temperature: 0.7,
@@ -39,12 +39,17 @@ function readOptions() {
   };
   const seedRaw = $("opt-seed").value.trim();
   return {
-    max_new_tokens: Math.trunc(numberValue("opt-max-new-tokens", 256)),
+    max_new_tokens: Math.trunc(
+      numberValue("opt-max-new-tokens", DEFAULT_OPTIONS.max_new_tokens),
+    ),
     do_sample: $("opt-do-sample").checked,
-    temperature: numberValue("opt-temperature", 0.7),
-    top_p: numberValue("opt-top-p", 0.9),
-    top_k: Math.trunc(numberValue("opt-top-k", 0)),
-    repetition_penalty: numberValue("opt-repetition-penalty", 1.0),
+    temperature: numberValue("opt-temperature", DEFAULT_OPTIONS.temperature),
+    top_p: numberValue("opt-top-p", DEFAULT_OPTIONS.top_p),
+    top_k: Math.trunc(numberValue("opt-top-k", DEFAULT_OPTIONS.top_k)),
+    repetition_penalty: numberValue(
+      "opt-repetition-penalty",
+      DEFAULT_OPTIONS.repetition_penalty,
+    ),
     seed: seedRaw === "" ? null : Math.trunc(Number(seedRaw)),
   };
 }
@@ -230,6 +235,9 @@ async function loadModelInfo() {
     const response = await fetch("/api/model-info");
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     const info = await response.json();
+    if (info && info.default_options && typeof info.default_options === "object") {
+      DEFAULT_OPTIONS = { ...DEFAULT_OPTIONS, ...info.default_options, seed: null };
+    }
     $("model-info").textContent = `${info.model_id} (${info.device})`;
   } catch (error) {
     $("model-info").textContent = "model info unavailable";
@@ -360,8 +368,18 @@ $("system-prompt").addEventListener("input", () => {
 
 $("send").addEventListener("click", send);
 
-const initialSession = createSession();
-sessions = [initialSession];
-activeSessionId = initialSession.id;
-renderEditor();
-loadModelInfo();
+async function init() {
+  try {
+    await loadModelInfo();
+  } catch {
+    // Keep the hardcoded DEFAULT_OPTIONS fallback.
+  }
+  if (sessions.length === 0) {
+    const initialSession = createSession();
+    sessions = [initialSession];
+    activeSessionId = initialSession.id;
+  }
+  renderEditor();
+}
+
+init();

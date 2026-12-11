@@ -5,6 +5,7 @@ from conftest import FakeRuntime
 from fastapi.testclient import TestClient
 
 from chatdbg.app import create_app
+from chatdbg.types import GenerationOptions
 
 REQUIRED_UI_IDS = [
     "session-list",
@@ -59,7 +60,11 @@ def test_health(client: TestClient) -> None:
 def test_model_info(client: TestClient) -> None:
     response = client.get("/api/model-info")
     assert response.status_code == 200
-    assert response.json() == {"model_id": "fake-model", "device": "cpu"}
+    assert response.json() == {
+        "model_id": "fake-model",
+        "device": "cpu",
+        "default_options": DEFAULT_OPTIONS,
+    }
 
 
 def test_chat_returns_full_debug_result_with_default_options(
@@ -103,6 +108,73 @@ def test_chat_echoes_explicit_options_and_fills_defaults(client: TestClient) -> 
         "max_new_tokens": 16,
         "do_sample": False,
         "seed": 7,
+    }
+
+
+def _client_with_model_defaults() -> tuple[TestClient, FakeRuntime]:
+    runtime = FakeRuntime(
+        default_options=GenerationOptions(
+            max_new_tokens=512,
+            do_sample=True,
+            temperature=0.6,
+            top_p=0.95,
+            top_k=40,
+            repetition_penalty=1.1,
+        )
+    )
+    return TestClient(create_app(runtime)), runtime
+
+
+_MODEL_DEFAULT_OPTIONS = {
+    **DEFAULT_OPTIONS,
+    "max_new_tokens": 512,
+    "temperature": 0.6,
+    "top_p": 0.95,
+    "top_k": 40,
+    "repetition_penalty": 1.1,
+}
+
+
+def test_chat_without_options_uses_runtime_default_options() -> None:
+    client, runtime = _client_with_model_defaults()
+    response = client.post("/api/chat", json={"messages": _messages()})
+    assert response.status_code == 200
+    assert response.json()["options"] == _MODEL_DEFAULT_OPTIONS
+    assert runtime.last_options == GenerationOptions(
+        max_new_tokens=512,
+        temperature=0.6,
+        top_p=0.95,
+        top_k=40,
+        repetition_penalty=1.1,
+    )
+
+
+def test_chat_partial_options_merge_over_runtime_defaults() -> None:
+    client, _runtime = _client_with_model_defaults()
+    response = client.post(
+        "/api/chat",
+        json={
+            "messages": [{"role": "user", "content": "Hi"}],
+            "options": {"temperature": 1.2},
+        },
+    )
+    assert response.status_code == 200
+    assert response.json()["options"] == {**_MODEL_DEFAULT_OPTIONS, "temperature": 1.2}
+
+
+def test_chat_explicit_null_option_means_unspecified() -> None:
+    client, _runtime = _client_with_model_defaults()
+    response = client.post(
+        "/api/chat",
+        json={
+            "messages": [{"role": "user", "content": "Hi"}],
+            "options": {"temperature": None, "max_new_tokens": 128, "seed": None},
+        },
+    )
+    assert response.status_code == 200
+    assert response.json()["options"] == {
+        **_MODEL_DEFAULT_OPTIONS,
+        "max_new_tokens": 128,
     }
 
 
@@ -329,6 +401,8 @@ def test_static_assets_served(client: TestClient) -> None:
     assert script.status_code == 200
     assert "/api/chat" in script.text
     assert "token-detail" in script.text
+    assert "default_options" in script.text
+    assert "/api/model-info" in script.text
 
     styles = client.get("/static/styles.css")
     assert styles.status_code == 200

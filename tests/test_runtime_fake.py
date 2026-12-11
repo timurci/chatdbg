@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import copy
+import logging
 
 import pytest
 
@@ -80,9 +81,12 @@ class FakeModel:
         completion_ids: list[int] | None = None,
         *,
         error: Exception | None = None,
+        generation_config: object = None,
     ) -> None:
         self.completion_ids = [72, 105, 1] if completion_ids is None else completion_ids
         self.error = error
+        if generation_config is not None:
+            self.generation_config = generation_config
         self.generate_calls: list[dict] = []
         self.to_calls: list[str] = []
 
@@ -96,6 +100,24 @@ class FakeModel:
             raise self.error
         prompt_ids = kwargs["input_ids"].tolist()[0]
         return FakeTensor([prompt_ids + list(self.completion_ids)])
+
+
+class FakeGenerationConfig:
+    """Duck-typed stand-in for transformers GenerationConfig."""
+
+    def __init__(self, diff: dict) -> None:
+        self._diff = dict(diff)
+        for key, value in diff.items():
+            setattr(self, key, value)
+
+    def to_diff_dict(self) -> dict:
+        return self._diff
+
+
+def _recommended(config):
+    from chatdbg.runtime import _recommended_generation_options
+
+    return _recommended_generation_options(config)
 
 
 def make_runtime(completion_ids=None, *, error=None, chat_template="<fake-template>"):
@@ -169,7 +191,7 @@ def test_greedy_omits_sampling_kwargs() -> None:
     assert kwargs["repetition_penalty"] == 1.0
 
 
-def test_sampling_passes_temperature_and_top_p_omits_zero_top_k() -> None:
+def test_sampling_passes_temperature_top_p_and_zero_top_k() -> None:
     runtime, _tok, model = make_runtime()
     options = GenerationOptions(
         do_sample=True, temperature=1.2, top_p=0.8, top_k=0, max_new_tokens=8
@@ -184,11 +206,12 @@ def test_sampling_passes_temperature_and_top_p_omits_zero_top_k() -> None:
         "repetition_penalty",
         "temperature",
         "top_p",
+        "top_k",
     }
     assert kwargs["do_sample"] is True
     assert kwargs["temperature"] == 1.2
     assert kwargs["top_p"] == 0.8
-    assert "top_k" not in kwargs
+    assert kwargs["top_k"] == 0
 
 
 def test_sampling_includes_top_k_when_set() -> None:
@@ -235,9 +258,11 @@ def test_temperature_zero_sampling_forwarded_unchanged_and_wrapped() -> None:
         "repetition_penalty",
         "temperature",
         "top_p",
+        "top_k",
     }
     assert kwargs["do_sample"] is True
     assert kwargs["temperature"] == 0.0
+    assert kwargs["top_k"] == 0
 
 
 def test_generate_accepts_batch_encoding_mapping() -> None:
@@ -427,3 +452,156 @@ def test_load_settings_and_pad_token(monkeypatch: pytest.MonkeyPatch) -> None:
     assert model.to_calls == ["cpu"]
     assert runtime.info().model_id == "fake/model"
     assert runtime.info().device == "cpu"
+    # FakeModel without a generation_config attribute -> hardcoded defaults.
+    assert runtime.info().default_options == GenerationOptions()
+
+
+def test_recommended_options_from_diff_dict() -> None:
+    config = FakeGenerationConfig(
+        {
+            "do_sample": False,
+            "temperature": 0.2,
+            "top_p": 0.95,
+            "top_k": 40,
+            "repetition_penalty": 1.1,
+            "max_new_tokens": 512,
+        }
+    )
+    assert _recommended(config) == GenerationOptions(
+        do_sample=False,
+        temperature=0.2,
+        top_p=0.95,
+        top_k=40,
+        repetition_penalty=1.1,
+        max_new_tokens=512,
+    )
+
+
+def test_recommended_options_ignore_max_length_and_unknown_keys() -> None:
+    config = FakeGenerationConfig(
+        {
+            "max_length": 1024,
+            "transformers_version": "5.24.1",
+            "eos_token_id": [1, 2],
+            "temperature": 0.6,
+        }
+    )
+    assert _recommended(config) == GenerationOptions(temperature=0.6)
+
+
+def test_recommended_options_empty_diff_is_hardcoded() -> None:
+    assert _recommended(FakeGenerationConfig({})) == GenerationOptions()
+    assert _recommended(FakeGenerationConfig({"transformers_version": "5.24.1"})) == (
+        GenerationOptions()
+    )
+    assert _recommended(None) == GenerationOptions()
+
+    class AttributeOnlyConfig:
+        max_length = 1024
+
+    assert _recommended(AttributeOnlyConfig()) == GenerationOptions()
+
+
+def test_recommended_options_attribute_fallback_without_to_diff_dict() -> None:
+    class AttributeConfig:
+        do_sample = False
+        temperature = 0.6
+
+    assert _recommended(AttributeConfig()) == GenerationOptions(
+        do_sample=False, temperature=0.6
+    )
+
+
+@pytest.mark.parametrize(
+    ("diff", "field", "sibling_field", "sibling_value"),
+    [
+        (
+            {"max_new_tokens": 8192, "temperature": 0.6},
+            "max_new_tokens",
+            "temperature",
+            0.6,
+        ),
+        ({"top_p": 0, "temperature": 0.6}, "top_p", "temperature", 0.6),
+        ({"top_k": 1001, "temperature": 0.6}, "top_k", "temperature", 0.6),
+        ({"temperature": "0.6", "top_p": 0.8}, "temperature", "top_p", 0.8),
+        ({"temperature": True, "top_p": 0.8}, "temperature", "top_p", 0.8),
+        ({"do_sample": "yes", "temperature": 0.6}, "do_sample", "temperature", 0.6),
+    ],
+)
+def test_recommended_options_invalid_field_falls_back(
+    diff, field, sibling_field, sibling_value, caplog
+) -> None:
+    with caplog.at_level(logging.WARNING, logger="chatdbg.runtime"):
+        result = _recommended(FakeGenerationConfig(diff))
+
+    hardcoded = GenerationOptions()
+    assert getattr(result, field) == getattr(hardcoded, field)
+    assert getattr(result, sibling_field) == sibling_value
+    assert field in caplog.text
+    assert repr(diff[field]) in caplog.text
+
+
+def test_recommended_options_temperature_zero_sampling_falls_back() -> None:
+    result = _recommended(
+        FakeGenerationConfig({"do_sample": True, "temperature": 0.0})
+    )
+    assert result.do_sample is True
+    assert result.temperature == 0.7
+
+    result_default_sampling = _recommended(FakeGenerationConfig({"temperature": 0.0}))
+    assert result_default_sampling.do_sample is True
+    assert result_default_sampling.temperature == 0.7
+
+
+def test_recommended_options_temperature_zero_greedy_kept() -> None:
+    result = _recommended(
+        FakeGenerationConfig({"do_sample": False, "temperature": 0.0})
+    )
+    assert result.do_sample is False
+    assert result.temperature == 0.0
+
+
+def test_load_uses_model_generation_config_without_mutating_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import transformers
+
+    tokenizer = FakeTokenizer()
+    diff = {
+        "do_sample": True,
+        "temperature": 0.6,
+        "top_p": 0.95,
+        "top_k": 40,
+        "repetition_penalty": 1.05,
+        "max_new_tokens": 512,
+        "max_length": 999,
+    }
+    config = FakeGenerationConfig(diff)
+    model = FakeModel(generation_config=config)
+    before_diff = copy.deepcopy(config.to_diff_dict())
+    before_attrs = copy.deepcopy(vars(config))
+
+    monkeypatch.setattr(
+        transformers.AutoTokenizer,
+        "from_pretrained",
+        classmethod(lambda cls, *a, **k: tokenizer),
+    )
+    monkeypatch.setattr(
+        transformers.AutoModelForCausalLM,
+        "from_pretrained",
+        classmethod(lambda cls, *a, **k: model),
+    )
+
+    runtime = HuggingFaceRuntime.load("fake/model", device="cpu")
+
+    assert runtime.info().default_options == GenerationOptions(
+        do_sample=True,
+        temperature=0.6,
+        top_p=0.95,
+        top_k=40,
+        repetition_penalty=1.05,
+        max_new_tokens=512,
+    )
+    assert model.generation_config is config
+    assert config.to_diff_dict() == before_diff
+    assert vars(config) == before_attrs

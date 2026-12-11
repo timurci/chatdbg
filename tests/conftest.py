@@ -22,8 +22,14 @@ SPECIAL_TEXT: dict[int, str] = {0: "<s>", 1: "</s>"}
 class FakeRuntime:
     """Deterministic in-memory ChatRuntime for API tests."""
 
-    def __init__(self, *, fail_mode: str | None = None) -> None:
+    def __init__(
+        self,
+        *,
+        fail_mode: str | None = None,
+        default_options: GenerationOptions | None = None,
+    ) -> None:
         self.fail_mode = fail_mode
+        self._default_options = default_options
         self._vocab: dict[str, int] = {}
         self._reverse: dict[int, str] = {}
         self.last_messages: tuple[Message, ...] | None = None
@@ -31,7 +37,11 @@ class FakeRuntime:
         self.calls = 0
 
     def info(self) -> ModelInfo:
-        return ModelInfo(model_id="fake-model", device="cpu")
+        return ModelInfo(
+            model_id="fake-model",
+            device="cpu",
+            default_options=self._default_options or GenerationOptions(),
+        )
 
     def _encode(self, text: str) -> list[int]:
         ids: list[int] = []

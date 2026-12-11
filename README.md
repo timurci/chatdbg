@@ -25,3 +25,13 @@ Options:
 The model must provide a chat template; models without one are rejected
 at startup. To switch models, stop the server and restart it with a
 different `--model`.
+
+Generation defaults come from the loaded model's own
+`generation_config.json` where it publishes values (for example sampling
+settings or `max_new_tokens`): those values prefill the options panel and
+apply to API requests that omit a field. Fields the model does not
+publish — and per-field values that are invalid for this tool, which are
+ignored with a startup warning — fall back to the built-in defaults
+(256 new tokens, sampling on, temperature 0.7, top_p 0.9, top_k 0,
+repetition penalty 1.0, no seed). All defaults remain visible and
+editable; restart the server to pick up a different model's defaults.

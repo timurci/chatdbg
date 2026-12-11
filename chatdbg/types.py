@@ -1,7 +1,7 @@
 from __future__ import annotations
 
-from collections.abc import Sequence
-from dataclasses import dataclass
+from collections.abc import Mapping, Sequence
+from dataclasses import asdict, dataclass, field
 from typing import Literal, Protocol
 
 Role = Literal["system", "user", "assistant"]
@@ -55,6 +55,21 @@ class GenerationOptions:
             _check_int("seed", self.seed, minimum=0, maximum=MAX_SEED)
 
 
+def resolve_generation_options(
+    defaults: GenerationOptions, overrides: Mapping[str, object]
+) -> GenerationOptions:
+    """Merge non-None overrides over defaults into a GenerationOptions.
+
+    Keys are GenerationOptions field names (OptionsIn.model_dump() shape).
+    ValueError from GenerationOptions propagates to the caller."""
+    return GenerationOptions(
+        **{
+            **asdict(defaults),
+            **{k: v for k, v in overrides.items() if v is not None},
+        }
+    )
+
+
 @dataclass(frozen=True, slots=True)
 class TokenPiece:
     index: int
@@ -91,6 +106,7 @@ class GenerationResult:
 class ModelInfo:
     model_id: str
     device: str
+    default_options: GenerationOptions = field(default_factory=GenerationOptions)
 
 
 class ChatRuntime(Protocol):

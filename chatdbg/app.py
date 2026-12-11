@@ -15,9 +15,9 @@ from chatdbg.types import (
     ChatRuntime,
     ChatTemplateMissingError,
     GenerationError,
-    GenerationOptions,
     GenerationResult,
     Message,
+    resolve_generation_options,
 )
 
 logger = logging.getLogger(__name__)
@@ -49,12 +49,12 @@ class MessageIn(BaseModel):
 class OptionsIn(BaseModel):
     model_config = _STRICT
 
-    max_new_tokens: int = Field(default=256, ge=1, le=4096)
-    do_sample: bool = True
-    temperature: float = Field(default=0.7, ge=0.0, le=2.0)
-    top_p: float = Field(default=0.9, ge=0.01, le=1.0)
-    top_k: int = Field(default=0, ge=0, le=1000)
-    repetition_penalty: float = Field(default=1.0, ge=0.1, le=5.0)
+    max_new_tokens: int | None = Field(default=None, ge=1, le=4096)
+    do_sample: bool | None = None
+    temperature: float | None = Field(default=None, ge=0.0, le=2.0)
+    top_p: float | None = Field(default=None, ge=0.01, le=1.0)
+    top_k: int | None = Field(default=None, ge=0, le=1000)
+    repetition_penalty: float | None = Field(default=None, ge=0.1, le=5.0)
     seed: int | None = Field(default=None, ge=0, le=MAX_SEED)
 
 
@@ -90,7 +90,11 @@ def create_app(runtime: ChatRuntime) -> FastAPI:
     @app.get("/api/model-info")
     def model_info() -> dict:
         info = runtime.info()
-        return {"model_id": info.model_id, "device": info.device}
+        return {
+            "model_id": info.model_id,
+            "device": info.device,
+            "default_options": asdict(info.default_options),
+        }
 
     @app.post("/api/chat")
     def chat(request: ChatRequest) -> dict:
@@ -106,9 +110,11 @@ def create_app(runtime: ChatRuntime) -> FastAPI:
         messages = tuple(
             Message(role=m.role, content=m.content) for m in request.messages
         )
-        options_data = request.options.model_dump() if request.options else {}
+        overrides = request.options.model_dump() if request.options else {}
         try:
-            options = GenerationOptions(**options_data)
+            options = resolve_generation_options(
+                runtime.info().default_options, overrides
+            )
         except ValueError as exc:
             raise HTTPException(
                 status_code=422, detail=_short_detail(exc, "invalid options")

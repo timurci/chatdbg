@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+import logging
 import threading
 from collections.abc import Sequence
+from dataclasses import asdict
 from typing import Any
 
 from chatdbg.tokens import segment_ids
@@ -13,6 +15,8 @@ from chatdbg.types import (
     Message,
     ModelInfo,
 )
+
+logger = logging.getLogger(__name__)
 
 
 def _apply_seed(seed: int) -> None:
@@ -65,6 +69,74 @@ def _prompt_length(input_ids: Any) -> int:
     )
 
 
+_RECOMMENDED_FIELDS = (
+    "do_sample",
+    "temperature",
+    "top_p",
+    "top_k",
+    "repetition_penalty",
+    "max_new_tokens",
+)
+
+
+def _recommended_generation_options(config: Any) -> GenerationOptions:
+    if config is None:
+        return GenerationOptions()
+
+    to_diff_dict = getattr(config, "to_diff_dict", None)
+    if callable(to_diff_dict):
+        raw = to_diff_dict()
+        if not isinstance(raw, dict):
+            raw = {}
+    else:
+        raw = {}
+        for field_name in _RECOMMENDED_FIELDS:
+            value = getattr(config, field_name, None)
+            if value is not None:
+                raw[field_name] = value
+
+    hardcoded = GenerationOptions()
+    values = asdict(hardcoded)
+    from_model: set[str] = set()
+    for field_name in _RECOMMENDED_FIELDS:
+        if field_name not in raw:
+            continue
+        candidate = raw[field_name]
+        if candidate is None:
+            continue
+        try:
+            validated = GenerationOptions(
+                **{**asdict(hardcoded), field_name: candidate}
+            )
+        except ValueError:
+            logger.warning(
+                "ignoring invalid model generation_config %s=%r; "
+                "falling back to %s=%r",
+                field_name,
+                candidate,
+                field_name,
+                getattr(hardcoded, field_name),
+            )
+            continue
+        values[field_name] = getattr(validated, field_name)
+        from_model.add(field_name)
+
+    if (
+        values["do_sample"] is True
+        and values["temperature"] == 0.0
+        and "temperature" in from_model
+    ):
+        logger.warning(
+            "ignoring model generation_config temperature=%r with do_sample=True; "
+            "falling back to temperature=%r",
+            values["temperature"],
+            hardcoded.temperature,
+        )
+        values["temperature"] = hardcoded.temperature
+
+    return GenerationOptions(**values)
+
+
 class HuggingFaceRuntime:
     def __init__(
         self,
@@ -73,11 +145,15 @@ class HuggingFaceRuntime:
         *,
         model_id: str,
         device: str,
+        default_options: GenerationOptions | None = None,
     ) -> None:
         self._tokenizer = tokenizer
         self._model = model
         self._model_id = model_id
         self._device = device
+        self._default_options = (
+            default_options if default_options is not None else GenerationOptions()
+        )
         self._lock = threading.Lock()
 
     @classmethod
@@ -108,10 +184,22 @@ class HuggingFaceRuntime:
         if callable(eval_method):
             eval_method()
 
-        return cls(tokenizer, model, model_id=model_id, device=resolved_device)
+        return cls(
+            tokenizer,
+            model,
+            model_id=model_id,
+            device=resolved_device,
+            default_options=_recommended_generation_options(
+                getattr(model, "generation_config", None)
+            ),
+        )
 
     def info(self) -> ModelInfo:
-        return ModelInfo(model_id=self._model_id, device=self._device)
+        return ModelInfo(
+            model_id=self._model_id,
+            device=self._device,
+            default_options=self._default_options,
+        )
 
     def generate(
         self, messages: Sequence[Message], options: GenerationOptions
@@ -155,8 +243,10 @@ class HuggingFaceRuntime:
             if options.do_sample:
                 generate_kwargs["temperature"] = options.temperature
                 generate_kwargs["top_p"] = options.top_p
-                if options.top_k != 0:
-                    generate_kwargs["top_k"] = options.top_k
+                # Pass top_k even when 0: omitting it would let
+                # model.generation_config.top_k (merged by transformers
+                # inside generate()) override the effective options echoed here.
+                generate_kwargs["top_k"] = options.top_k
 
             call_kwargs: dict[str, Any] = {"input_ids": moved_input_ids}
             if moved_attention_mask is not None:
