@@ -3,7 +3,7 @@ requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [project]
-name = "chat-dbg"
+name = "chatdbg"
 version = "0.1.0"
 description = "Local Hugging Face chat token inspector"
 readme = "README.md"
@@ -16,7 +16,7 @@ dependencies = [
 ]
 
 [project.scripts]
-chat-dbg = "chatdbg.cli:main"
+chatdbg = "chatdbg.cli:main"
 
 [dependency-groups]
 dev = [

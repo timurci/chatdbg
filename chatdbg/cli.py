@@ -10,13 +10,13 @@ from chatdbg.types import ChatTemplateMissingError
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        prog="chat-dbg",
+        prog="chatdbg",
         description="Local Hugging Face chat token inspector",
     )
     parser.add_argument(
         "--model",
         default=None,
-        help="Hugging Face model id or local path (or set CHAT_DBG_MODEL)",
+        help="Hugging Face model id or local path (or set CHATDBG_MODEL)",
     )
     parser.add_argument("--host", default="127.0.0.1", help="bind address")
     parser.add_argument("--port", type=int, default=8000, help="port")
@@ -33,9 +33,9 @@ def main(argv: Sequence[str] | None = None) -> None:
     parser = build_parser()
     args = parser.parse_args(argv)
 
-    model_id = args.model or os.environ.get("CHAT_DBG_MODEL")
+    model_id = args.model or os.environ.get("CHATDBG_MODEL")
     if not model_id:
-        parser.error("--model is required (or set CHAT_DBG_MODEL)")
+        parser.error("--model is required (or set CHATDBG_MODEL)")
 
     try:
         runtime = HuggingFaceRuntime.load(model_id, device=args.device)

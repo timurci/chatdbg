@@ -360,7 +360,7 @@ def test_build_parser_custom_values() -> None:
 def test_main_requires_model_flag_or_env(monkeypatch: pytest.MonkeyPatch) -> None:
     from chatdbg.cli import main
 
-    monkeypatch.delenv("CHAT_DBG_MODEL", raising=False)
+    monkeypatch.delenv("CHATDBG_MODEL", raising=False)
     with pytest.raises(SystemExit):
         main([])
 
@@ -372,7 +372,7 @@ def test_main_uses_env_model_and_serves_without_real_server(
 
     from chatdbg import cli
 
-    monkeypatch.setenv("CHAT_DBG_MODEL", "env/model")
+    monkeypatch.setenv("CHATDBG_MODEL", "env/model")
     captured: dict = {}
 
     def fake_load(model_id: str, device: str = "auto"):
