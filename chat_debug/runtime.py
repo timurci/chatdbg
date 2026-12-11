@@ -91,7 +91,7 @@ class HuggingFaceRuntime:
         if getattr(tokenizer, "chat_template", None) is None:
             raise ChatTemplateMissingError(
                 f"model {model_id!r} has no chat template; "
-                "chat-debug requires a chat model with a chat template"
+                "chat-dbg requires a chat model with a chat template"
             )
         if getattr(tokenizer, "pad_token", None) is None:
             tokenizer.pad_token = getattr(tokenizer, "eos_token", None)

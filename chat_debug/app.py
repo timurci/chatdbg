@@ -81,7 +81,7 @@ def _result_to_dict(result: GenerationResult) -> dict:
 
 
 def create_app(runtime: ChatRuntime) -> FastAPI:
-    app = FastAPI(title="chat-debug")
+    app = FastAPI(title="chat-dbg")
 
     @app.get("/api/health")
     def health() -> dict:
@@ -141,7 +141,7 @@ def create_app(runtime: ChatRuntime) -> FastAPI:
     if missing_static:
         raise RuntimeError(
             f"static UI missing: {', '.join(missing_static)} not found in "
-            f"{STATIC_DIR}; chat-debug installation is incomplete"
+            f"{STATIC_DIR}; chat-dbg installation is incomplete"
         )
     app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 

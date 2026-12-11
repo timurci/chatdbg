@@ -9,14 +9,14 @@ visible) for both prompt and completion.
 ## Run
 
 ```bash
-uv run chat-debug --model HuggingFaceTB/SmolLM2-135M-Instruct --device cpu --port 8000
+uv run chat-dbg --model HuggingFaceTB/SmolLM2-135M-Instruct --device cpu --port 8000
 ```
 
 Then open <http://127.0.0.1:8000>.
 
 Options:
 
-- `--model` / `CHAT_DEBUG_MODEL`: Hugging Face model id or local path (required).
+- `--model` / `CHAT_DBG_MODEL`: Hugging Face model id or local path (required).
 - `--host`: bind address (default `127.0.0.1`).
 - `--port`: port (default `8000`).
 - `--device {auto,cpu,cuda}`: `auto` uses CUDA when available, else CPU
