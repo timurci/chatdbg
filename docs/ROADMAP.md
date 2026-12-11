@@ -29,11 +29,6 @@ v1 (see `.work/spec.md` while planning) is core-only: local Hugging Face chat, r
 - Load/unload/switch Hugging Face models from the UI instead of restarting the server; optionally preload a small pool of configured models.
 - Open decisions: GPU memory lifecycle and unload safety, load latency/error UX, concurrent-generation rules while a model is (un)loading.
 
-## Session persistence and sharing
-
-- Persist browser sessions across reloads (localStorage and/or server-side files), export/import a session as JSON, and name/duplicate sessions.
-- Open decisions: storage location and format, migration/versioning of the exported JSON, size limits with token results.
-
 ## Comparison and batch debugging
 
 - Run the same conversation under two option sets (or two models) side by side; diff rendered templates and token segmentations.

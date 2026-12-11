@@ -17,13 +17,7 @@ REQUIRED_UI_IDS = [
     "send",
     "error-banner",
     "model-info",
-    "result-panel",
-    "completion-text",
-    "token-view",
-    "token-detail",
-    "rendered-template",
-    "counts",
-    "options-echo",
+    "config-model-info",
     "opt-max-new-tokens",
     "opt-do-sample",
     "opt-temperature",
@@ -36,10 +30,16 @@ REQUIRED_UI_IDS = [
     "generation-panel",
     "tools",
     "add-tool",
-    "tool-calls-section",
-    "tool-calls",
-    "result-details",
-    "tools-echo",
+    "tool-modal",
+    "tool-modal-title",
+    "tool-modal-name",
+    "tool-modal-description",
+    "tool-params",
+    "add-param",
+    "tool-schema-preview",
+    "tool-modal-error",
+    "tool-modal-save",
+    "tool-modal-cancel",
 ]
 
 DEFAULT_OPTIONS = {
@@ -342,8 +342,7 @@ def test_chat_with_tools_echoes_tools_and_records_last_tools() -> None:
 
 def test_chat_with_tools_and_tool_call_completion_echoes_tool_calls() -> None:
     completion = (
-        '<tool_call>{"name": "get_weather", '
-        '"arguments": {"city": "Paris"}}</tool_call>'
+        '<tool_call>{"name": "get_weather", "arguments": {"city": "Paris"}}</tool_call>'
     )
     runtime = FakeRuntime(completion_text=completion)
     client = TestClient(create_app(runtime))
@@ -512,6 +511,7 @@ def test_index_serves_ui_with_required_ids(client: TestClient) -> None:
     assert "text/html" in response.headers["content-type"]
     for element_id in REQUIRED_UI_IDS:
         assert f'id="{element_id}"' in response.text
+    assert "tool-modal-overlay" not in response.text
 
 
 def test_missing_static_fails_loudly_at_app_creation(
@@ -524,9 +524,7 @@ def test_missing_static_fails_loudly_at_app_creation(
         create_app(FakeRuntime())
 
 
-@pytest.mark.parametrize(
-    "missing", ["index.html", "app.js", "styles.css"]
-)
+@pytest.mark.parametrize("missing", ["index.html", "app.js", "styles.css"])
 def test_missing_any_static_file_fails_loudly_at_app_creation(
     tmp_path, monkeypatch: pytest.MonkeyPatch, missing: str
 ) -> None:
@@ -553,12 +551,41 @@ def test_static_assets_served(client: TestClient) -> None:
     assert "renderTools" in script.text
     assert "readTools" in script.text
     assert "tool_calls" in script.text
+    assert "openToolModal" in script.text
+    assert "buildParametersSchema" in script.text
+    assert "param-row" in script.text
+    assert "param-name" in script.text
+    assert "param-pattern" in script.text
+    assert "param-item-type" in script.text
+    assert "tool-schema-preview" in script.text
+    assert "refreshSchemaPreview" in script.text
+    assert "items" in script.text
+    assert "pattern" in script.text
+    assert "Duplicate parameter name" in script.text
+    assert "invalid pattern" in script.text
+    assert "Escape" in script.text
+    assert "closeToolModal" in script.text
+    assert "tool-summary" in script.text
+    # B1: a plain {} would swallow a "__proto__" param name; the null-
+    # prototype properties object keeps it as a real serialized key.
+    assert "Object.create(null)" in script.text
+    # B2: Delete is appended before the full-width conditional fields so
+    # it stays in the first grid row and pattern/item-type wrap below.
+    row_append = script.text.split("nameInput,", 1)[1].split(");", 1)[0]
+    assert row_append.index("deleteButton") < row_append.index("patternField")
+    assert row_append.index("deleteButton") < row_append.index("itemTypeField")
+    # Structured rows are the single source of truth: the old free-form
+    # JSON Schema textarea flow must be gone.
+    assert "formatToolParameters" not in script.text
 
     styles = client.get("/static/styles.css")
     assert styles.status_code == 200
     assert ".token" in styles.text
-    assert ".tool-row" in styles.text
+    assert ".tool-summary" in styles.text
     assert ".tool-call" in styles.text
+    assert ".tool-row" not in styles.text
+    assert "#tool-modal-error" in styles.text
+    assert "#tool-schema-preview" in styles.text
 
 
 # --- CLI (parser / main guard, without serving) ---------------------------
@@ -650,3 +677,500 @@ def test_main_missing_static_exits_cleanly_not_traceback(
     with pytest.raises(SystemExit) as excinfo:
         cli.main(["--model", "fake/model", "--device", "cpu"])
     assert excinfo.value.code == 2
+
+
+# --- Session persistence API + CLI data dir -------------------------------
+
+
+def _persisted_result(**overrides) -> dict:
+    result = {
+        "prompt_text": "user: Hi",
+        "prompt_tokens": [
+            {
+                "index": 0,
+                "id": 2,
+                "text": "user:",
+                "display": "user:",
+                "is_special": False,
+            }
+        ],
+        "completion_tokens": [
+            {
+                "index": 0,
+                "id": 3,
+                "text": "Hello",
+                "display": "Hello",
+                "is_special": False,
+            }
+        ],
+        "completion_text": "Hello",
+        "options": dict(DEFAULT_OPTIONS),
+        "model_id": "fake-model",
+        "hit_max_new_tokens": False,
+        "tools": [
+            {
+                "name": "get_weather",
+                "description": "Get weather",
+                "parameters": {"type": "object", "properties": {}},
+            }
+        ],
+        "tool_calls": [
+            {"name": "get_weather", "arguments": {"city": "Paris"}, "raw": "{}"}
+        ],
+        "prompt_token_count": 1,
+        "completion_token_count": 1,
+        "total_token_count": 2,
+    }
+    result.update(overrides)
+    return result
+
+
+def _persisted_session(**overrides) -> dict:
+    session = {
+        "version": 1,
+        "id": "session-1",
+        "name": "Session 1",
+        "systemPrompt": "You are helpful.",
+        "messages": [{"role": "user", "content": "Hi"}],
+        "tools": [
+            {
+                "name": "get_weather",
+                "description": "Get weather",
+                "params": [
+                    {
+                        "name": "city",
+                        "type": "string",
+                        "required": True,
+                        "description": "City",
+                        "pattern": "",
+                        "itemType": "string",
+                    }
+                ],
+            }
+        ],
+        "options": dict(DEFAULT_OPTIONS),
+        "result": _persisted_result(),
+    }
+    session.update(overrides)
+    return session
+
+
+def _persisted_state(**overrides) -> dict:
+    state = {
+        "version": 1,
+        "activeSessionId": "session-1",
+        "sessionCounter": 1,
+        "sessions": [_persisted_session()],
+    }
+    state.update(overrides)
+    return state
+
+
+def test_sessions_get_returns_default_empty_state(client: TestClient) -> None:
+    response = client.get("/api/sessions")
+    assert response.status_code == 200
+    assert response.json() == {
+        "version": 1,
+        "activeSessionId": None,
+        "sessionCounter": 0,
+        "sessions": [],
+    }
+
+
+def test_sessions_put_then_get_round_trips_and_materialises_options(
+    client: TestClient,
+) -> None:
+    session = _persisted_session(options={"temperature": 1.2})
+    session["result"] = _persisted_result(options={"max_new_tokens": 16})
+    state = _persisted_state(sessions=[session])
+
+    put = client.put("/api/sessions", json=state)
+    assert put.status_code == 200
+    assert put.json() == {"status": "ok"}
+
+    response = client.get("/api/sessions")
+    assert response.status_code == 200
+    body = response.json()
+    expected_session = _persisted_session(
+        options={**DEFAULT_OPTIONS, "temperature": 1.2}
+    )
+    expected_session["result"] = _persisted_result(
+        options={**DEFAULT_OPTIONS, "max_new_tokens": 16}
+    )
+    assert body == _persisted_state(sessions=[expected_session])
+
+
+def test_sessions_put_accepts_real_chat_result(client: TestClient) -> None:
+    chat = client.post("/api/chat", json={"messages": _messages()})
+    assert chat.status_code == 200
+    session = _persisted_session(result=chat.json())
+    state = _persisted_state(sessions=[session])
+
+    put = client.put("/api/sessions", json=state)
+    assert put.status_code == 200
+
+    loaded = client.get("/api/sessions").json()
+    assert loaded["sessions"][0]["result"] == chat.json()
+
+
+def test_sessions_put_accepts_empty_content_message(client: TestClient) -> None:
+    session = _persisted_session(messages=[{"role": "user", "content": ""}])
+    put = client.put("/api/sessions", json=_persisted_state(sessions=[session]))
+    assert put.status_code == 200
+    loaded = client.get("/api/sessions").json()
+    assert loaded["sessions"][0]["messages"] == [{"role": "user", "content": ""}]
+
+
+def test_sessions_survive_restart_with_file_store(tmp_path) -> None:
+    from chatdbg.sessions import FileSessionStore
+
+    directory = tmp_path / "data"
+    first = TestClient(create_app(FakeRuntime(), FileSessionStore(directory)))
+    state = _persisted_state()
+    assert first.put("/api/sessions", json=state).status_code == 200
+
+    second = TestClient(create_app(FakeRuntime(), FileSessionStore(directory)))
+    response = second.get("/api/sessions")
+    assert response.status_code == 200
+    assert response.json() == state
+
+
+def _mutated_persisted_state(kind: str) -> dict:
+    import copy
+
+    state = copy.deepcopy(_persisted_state())
+    if kind == "unknown_top":
+        state["bogus"] = 1
+    elif kind == "unknown_session":
+        state["sessions"][0]["bogus"] = 1
+    elif kind == "unknown_token_piece":
+        state["sessions"][0]["result"]["prompt_tokens"][0]["bogus"] = 1
+    elif kind == "duplicate_ids":
+        state["sessions"].append(copy.deepcopy(state["sessions"][0]))
+    elif kind == "dangling_active":
+        state["activeSessionId"] = "session-9"
+    elif kind == "version_2":
+        state["version"] = 2
+    elif kind == "session_version_2":
+        state["sessions"][0]["version"] = 2
+    elif kind == "bad_option":
+        state["sessions"][0]["options"]["temperature"] = 2.5
+    elif kind == "bad_result_option":
+        state["sessions"][0]["result"]["options"]["top_p"] = 0.0
+    elif kind == "tool_role":
+        state["sessions"][0]["messages"][0]["role"] = "tool"
+    elif kind == "bad_id":
+        state["sessions"][0]["id"] = "../x"
+        state["activeSessionId"] = "session-1"
+    elif kind == "active_empty":
+        state["sessions"] = []
+    elif kind == "missing_sessions":
+        del state["sessions"]
+    elif kind == "missing_session_counter":
+        del state["sessionCounter"]
+    elif kind == "missing_active_session_id":
+        del state["activeSessionId"]
+    elif kind == "missing_session_system_prompt":
+        del state["sessions"][0]["systemPrompt"]
+    elif kind == "missing_session_messages":
+        del state["sessions"][0]["messages"]
+    elif kind == "missing_session_tools":
+        del state["sessions"][0]["tools"]
+    elif kind == "missing_session_options":
+        del state["sessions"][0]["options"]
+    elif kind == "missing_session_result":
+        del state["sessions"][0]["result"]
+    elif kind == "missing_result_model_id":
+        del state["sessions"][0]["result"]["model_id"]
+    elif kind == "missing_result_hit_max_new_tokens":
+        del state["sessions"][0]["result"]["hit_max_new_tokens"]
+    elif kind == "missing_result_tools":
+        del state["sessions"][0]["result"]["tools"]
+    elif kind == "missing_result_tool_calls":
+        del state["sessions"][0]["result"]["tool_calls"]
+    elif kind == "missing_result_prompt_token_count":
+        del state["sessions"][0]["result"]["prompt_token_count"]
+    elif kind == "missing_result_completion_token_count":
+        del state["sessions"][0]["result"]["completion_token_count"]
+    elif kind == "missing_result_total_token_count":
+        del state["sessions"][0]["result"]["total_token_count"]
+    else:  # pragma: no cover - test helper misuse
+        raise AssertionError(kind)
+    return state
+
+
+@pytest.mark.parametrize(
+    "kind",
+    [
+        "unknown_top",
+        "unknown_session",
+        "unknown_token_piece",
+        "duplicate_ids",
+        "dangling_active",
+        "version_2",
+        "session_version_2",
+        "bad_option",
+        "bad_result_option",
+        "tool_role",
+        "bad_id",
+        "active_empty",
+        "missing_sessions",
+        "missing_session_counter",
+        "missing_active_session_id",
+        "missing_session_system_prompt",
+        "missing_session_messages",
+        "missing_session_tools",
+        "missing_session_options",
+        "missing_session_result",
+        "missing_result_model_id",
+        "missing_result_hit_max_new_tokens",
+        "missing_result_tools",
+        "missing_result_tool_calls",
+        "missing_result_prompt_token_count",
+        "missing_result_completion_token_count",
+        "missing_result_total_token_count",
+    ],
+)
+def test_sessions_put_rejects_invalid_states(client: TestClient, kind: str) -> None:
+    response = client.put("/api/sessions", json=_mutated_persisted_state(kind))
+    assert response.status_code == 422
+
+
+def test_sessions_put_accepts_null_result_and_null_active_id(
+    client: TestClient,
+) -> None:
+    session = _persisted_session(result=None)
+    state = _persisted_state(sessions=[session], activeSessionId=None)
+    put = client.put("/api/sessions", json=state)
+    assert put.status_code == 200
+    loaded = client.get("/api/sessions").json()
+    assert loaded["sessions"][0]["result"] is None
+    assert loaded["activeSessionId"] is None
+
+
+def test_build_parser_data_dir_defaults_to_none() -> None:
+    from chatdbg.cli import build_parser
+
+    args = build_parser().parse_args(["--model", "some/model"])
+    assert args.data_dir is None
+    args = build_parser().parse_args(
+        ["--model", "some/model", "--data-dir", "/tmp/chatdbg-data"]
+    )
+    assert args.data_dir == "/tmp/chatdbg-data"
+
+
+def test_resolve_data_dir_precedence(monkeypatch: pytest.MonkeyPatch, tmp_path) -> None:
+    from pathlib import Path
+
+    from chatdbg.cli import resolve_data_dir
+
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "xdg"))
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    monkeypatch.delenv("CHATDBG_DATA_DIR", raising=False)
+    assert resolve_data_dir(str(tmp_path / "flag")) == tmp_path / "flag"
+
+    monkeypatch.setenv("CHATDBG_DATA_DIR", str(tmp_path / "env"))
+    assert resolve_data_dir(None) == tmp_path / "env"
+    assert resolve_data_dir(str(tmp_path / "flag")) == tmp_path / "flag"
+
+    monkeypatch.delenv("CHATDBG_DATA_DIR", raising=False)
+    assert resolve_data_dir(None) == tmp_path / "xdg" / "chatdbg"
+
+    monkeypatch.delenv("XDG_DATA_HOME", raising=False)
+    assert (
+        resolve_data_dir(None)
+        == Path(tmp_path / "home") / ".local" / "share" / "chatdbg"
+    )
+
+
+def test_main_uncreatable_data_dir_exits_2_without_serving(
+    tmp_path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import uvicorn
+
+    from chatdbg import cli
+
+    blocker = tmp_path / "blocker"
+    blocker.write_text("not a directory", encoding="utf-8")
+
+    monkeypatch.setattr(
+        cli.HuggingFaceRuntime,
+        "load",
+        classmethod(lambda cls, *a, **k: FakeRuntime()),
+    )
+
+    def fail_run(*a, **k):  # pragma: no cover - must never be reached
+        raise AssertionError("uvicorn.run must not start when data dir is unusable")
+
+    monkeypatch.setattr(uvicorn, "run", fail_run)
+
+    with pytest.raises(SystemExit) as excinfo:
+        cli.main(
+            [
+                "--model",
+                "fake/model",
+                "--data-dir",
+                str(blocker / "data"),
+            ]
+        )
+    assert excinfo.value.code == 2
+
+
+def test_main_builds_file_store_from_data_dir(
+    tmp_path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import uvicorn
+
+    from chatdbg import cli
+
+    captured: dict = {}
+    data_dir = tmp_path / "data"
+
+    monkeypatch.setattr(
+        cli.HuggingFaceRuntime,
+        "load",
+        classmethod(lambda cls, *a, **k: FakeRuntime()),
+    )
+
+    def fake_run(app, host: str, port: int) -> None:
+        captured["app"] = app
+
+    monkeypatch.setattr(uvicorn, "run", fake_run)
+
+    cli.main(["--model", "fake/model", "--data-dir", str(data_dir)])
+
+    assert data_dir.is_dir()
+    client = TestClient(captured["app"])
+    response = client.get("/api/sessions")
+    assert response.status_code == 200
+    assert response.json() == {
+        "version": 1,
+        "activeSessionId": None,
+        "sessionCounter": 0,
+        "sessions": [],
+    }
+
+
+# --- Static UI: persistence wiring / chat layout / notes ------------------
+
+
+def test_static_js_persistence_wiring(client: TestClient) -> None:
+    script = client.get("/static/app.js")
+    assert script.status_code == 200
+    for needle in [
+        "/api/sessions",
+        "serializeState",
+        "schedulePersist",
+        "persistNow",
+        "loadPersistedState",
+        "setSaveStatus",
+        "keepalive",
+        "visibilitychange",
+        "Unsaved changes",
+        "Saving…",
+        "Saved",
+        "Save failed",
+        # Disk/in-memory sync: saves are debounced (restarted by the
+        # next change) and skipped entirely when the in-memory state
+        # matches the last persisted snapshot.
+        "clearTimeout",
+        "lastPersistedStateJson",
+        "persistedStateJson",
+    ]:
+        assert needle in script.text
+
+    index = client.get("/")
+    assert index.status_code == 200
+    assert 'id="save-status"' in index.text
+
+
+def test_static_chat_layout_and_per_message_tokens(client: TestClient) -> None:
+    index = client.get("/")
+    assert index.status_code == 200
+    for element_id in [
+        "config-model-info",
+        *REQUIRED_UI_IDS,
+    ]:
+        assert f'id="{element_id}"' in index.text
+    # Per-message tokens/details replace the global toggle, the
+    # whole-chat token mode, and the bottom result panel.
+    for gone in [
+        "toggle-token-view",
+        "token-mode-view",
+        "result-panel",
+        "completion-text",
+        "rendered-template",
+        "options-echo",
+    ]:
+        assert f'id="{gone}"' not in index.text
+
+    script = client.get("/static/app.js")
+    assert script.status_code == 200
+    for needle in [
+        "message-bubble",
+        "message-edit-input",
+        "message-tokens-toggle",
+        "message-details-toggle",
+        "message-token-view",
+        "message-token-detail",
+        "message-details",
+        "renderMessageTokens",
+        "renderMessageDetails",
+        "promptTokenSlices",
+        "generatedMessageIndex",
+        "config-model-info",
+        "Last completion model",
+    ]:
+        assert needle in script.text
+    assert "message-row" not in script.text
+    assert "toggleTokenView" not in script.text
+    assert "renderTokenMode" not in script.text
+    assert "Show tokens" not in script.text
+    assert "Show chat" not in script.text
+
+    styles = client.get("/static/styles.css")
+    assert styles.status_code == 200
+    assert "prefers-color-scheme" in styles.text
+    assert ".message-bubble" in styles.text
+    assert "--accent" in styles.text
+    assert ".message-row" not in styles.text
+    # Long tokens must wrap inside their wrapper, not overflow it.
+    assert "overflow-wrap: anywhere" in styles.text
+    assert ".message-token-view" in styles.text
+    assert ".message-details" in styles.text
+    assert ".config-model" in styles.text
+
+
+def test_static_session_rename_and_result_notes(client: TestClient) -> None:
+    script = client.get("/static/app.js")
+    assert script.status_code == 200
+    for needle in [
+        "session-rename-input",
+        "Rename",
+        "staleSessionIds",
+        "currentModelId",
+        "Edited since last Send",
+        "Send again to regenerate",
+    ]:
+        assert needle in script.text
+
+    index = client.get("/")
+    assert index.status_code == 200
+    assert 'id="result-stale-note"' in index.text
+    assert 'id="result-model-note"' in index.text
+    # The model used for the last completion is shown alongside the
+    # configuration rail, not in a bottom result panel.
+    assert 'id="config-model-info"' in index.text
+    assert "config-model-info" in script.text
+
+
+def test_readme_documents_session_persistence_and_roadmap_updated() -> None:
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parent.parent
+    readme = (root / "README.md").read_text(encoding="utf-8")
+    assert "CHATDBG_DATA_DIR" in readme
+    assert "--data-dir" in readme
+    assert "state.json" in readme
+    roadmap = (root / "docs" / "ROADMAP.md").read_text(encoding="utf-8")
+    assert "Session persistence" not in roadmap

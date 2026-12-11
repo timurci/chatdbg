@@ -10,45 +10,71 @@
     <header>
       <h1>ChatDBG</h1>
       <p id="model-info">Loading model info…</p>
+      <p id="save-status" aria-live="polite">Saved</p>
     </header>
 
     <div id="error-banner" hidden role="alert"></div>
 
     <main class="layout">
-      <aside class="sessions">
+      <aside class="panel sessions">
         <h2>Sessions</h2>
         <ul id="session-list"></ul>
         <button id="new-session" type="button">New session</button>
       </aside>
 
       <section class="editor">
-        <fieldset id="conversation-panel" class="panel">
-          <legend>Conversation</legend>
-          <label for="system-prompt">System prompt</label>
-          <textarea id="system-prompt" rows="3" placeholder="Optional system prompt"></textarea>
-
-          <h2>Messages</h2>
-          <div id="messages"></div>
-          <div class="row">
+        <section id="conversation-panel" class="panel">
+          <h2>Conversation</h2>
+          <div class="row toolbar">
             <button id="add-message" type="button">Add message</button>
-            <button id="clear-conversation" type="button">Clear conversation</button>
+            <button id="clear-conversation" type="button">
+              Clear conversation
+            </button>
           </div>
-        </fieldset>
+          <div id="messages"></div>
+          <button id="send" type="button">Send</button>
+        </section>
+      </section>
 
-        <fieldset id="tools-panel" class="panel">
-          <legend>Tools</legend>
+      <aside class="panel config">
+        <h2>Configuration</h2>
+        <p id="config-model-info" class="config-model">Model: …</p>
+        <p id="result-stale-note" class="result-note" hidden></p>
+        <p id="result-model-note" class="result-note" hidden></p>
+        <section class="config-group">
+          <h3>System prompt</h3>
+          <label for="system-prompt">System prompt</label>
+          <textarea
+            id="system-prompt"
+            rows="3"
+            placeholder="Optional system prompt"
+          ></textarea>
+        </section>
+
+        <section id="tools-panel" class="config-group">
+          <h3>Tools</h3>
           <div id="tools"></div>
           <div class="row">
             <button id="add-tool" type="button">Add tool</button>
           </div>
-          <p class="hint">Tools are shown to the model; nothing is executed and there is no follow-up round.</p>
-        </fieldset>
+          <p class="hint">
+            Tools are shown to the model; nothing is executed and there is no
+            follow-up round.
+          </p>
+        </section>
 
-        <fieldset id="generation-panel" class="panel">
-          <legend>Generation options</legend>
+        <section id="generation-panel" class="config-group">
+          <h3>Generation options</h3>
           <label>
             Max new tokens
-            <input id="opt-max-new-tokens" type="number" min="1" max="4096" step="1" value="256" />
+            <input
+              id="opt-max-new-tokens"
+              type="number"
+              min="1"
+              max="4096"
+              step="1"
+              value="256"
+            />
           </label>
           <label>
             Sample (do_sample)
@@ -56,60 +82,84 @@
           </label>
           <label>
             Temperature
-            <input id="opt-temperature" type="number" min="0" max="2" step="0.1" value="0.7" />
+            <input
+              id="opt-temperature"
+              type="number"
+              min="0"
+              max="2"
+              step="0.1"
+              value="0.7"
+            />
           </label>
           <label>
             Top p
-            <input id="opt-top-p" type="number" min="0.01" max="1" step="0.01" value="0.9" />
+            <input
+              id="opt-top-p"
+              type="number"
+              min="0.01"
+              max="1"
+              step="0.01"
+              value="0.9"
+            />
           </label>
           <label>
             Top k (0 = disabled)
-            <input id="opt-top-k" type="number" min="0" max="1000" step="1" value="0" />
+            <input
+              id="opt-top-k"
+              type="number"
+              min="0"
+              max="1000"
+              step="1"
+              value="0"
+            />
           </label>
           <label>
             Repetition penalty
-            <input id="opt-repetition-penalty" type="number" min="0.1" max="5" step="0.1" value="1.0" />
+            <input
+              id="opt-repetition-penalty"
+              type="number"
+              min="0.1"
+              max="5"
+              step="0.1"
+              value="1.0"
+            />
           </label>
           <label>
             Seed (blank = random)
             <input id="opt-seed" type="number" min="0" step="1" placeholder="random" />
           </label>
-        </fieldset>
-
-        <button id="send" type="button">Send</button>
-      </section>
-
-      <section id="result-panel" class="result" hidden>
-        <h2>Result</h2>
-        <section class="result-section">
-          <h3>Completion</h3>
-          <pre id="completion-text"></pre>
-          <p id="counts"></p>
         </section>
-        <section id="tool-calls-section" class="result-section" hidden>
-          <h3>Tool calls</h3>
-          <div id="tool-calls"></div>
-        </section>
-        <section class="result-section">
-          <h3>Tokens</h3>
-          <div id="token-view"></div>
-          <p id="token-detail">Select a token to inspect it.</p>
-        </section>
-        <details id="result-details">
-          <summary>Details</summary>
-          <details>
-            <summary>Prompt tokens</summary>
-            <div id="prompt-token-view"></div>
-          </details>
-          <h3>Rendered chat template</h3>
-          <pre id="rendered-template"></pre>
-          <h3>Options used</h3>
-          <pre id="options-echo"></pre>
-          <h3>Tools</h3>
-          <pre id="tools-echo"></pre>
-        </details>
-      </section>
+      </aside>
     </main>
+
+    <div id="tool-modal" hidden>
+      <div
+        class="tool-modal-dialog"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="tool-modal-title"
+      >
+        <h2 id="tool-modal-title">Add tool</h2>
+        <label for="tool-modal-name">Name</label>
+        <input id="tool-modal-name" type="text" placeholder="Tool name" />
+        <label for="tool-modal-description">Description</label>
+        <input
+          id="tool-modal-description"
+          type="text"
+          placeholder="Description"
+        />
+        <h3>Parameters</h3>
+        <div id="tool-params"></div>
+        <button id="add-param" type="button">Add parameter</button>
+        <h3>Generated schema</h3>
+        <pre id="tool-schema-preview"></pre>
+        <p id="tool-modal-error" role="alert" hidden></p>
+        <div class="row">
+          <button id="tool-modal-save" type="button">Save tool</button>
+          <button id="tool-modal-cancel" type="button">Cancel</button>
+        </div>
+      </div>
+    </div>
 
     <script src="/static/app.js"></script>
   </body>

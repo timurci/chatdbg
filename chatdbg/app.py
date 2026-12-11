@@ -10,6 +10,11 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field
 
+from chatdbg.sessions import (
+    InMemorySessionStore,
+    SessionStateIn,
+    SessionStore,
+)
 from chatdbg.types import (
     MAX_SEED,
     ChatRuntime,
@@ -95,11 +100,36 @@ def _result_to_dict(result: GenerationResult) -> dict:
     }
 
 
-def create_app(runtime: ChatRuntime) -> FastAPI:
+def create_app(
+    runtime: ChatRuntime, session_store: SessionStore | None = None
+) -> FastAPI:
     app = FastAPI(title="chatdbg")
+    store: SessionStore = (
+        session_store if session_store is not None else InMemorySessionStore()
+    )
 
     @app.get("/api/health")
     def health() -> dict:
+        return {"status": "ok"}
+
+    @app.get("/api/sessions")
+    def get_sessions() -> dict:
+        return store.load_state()
+
+    @app.put("/api/sessions")
+    def put_sessions(body: SessionStateIn) -> dict:
+        try:
+            store.save_state(body.model_dump())
+        except ValueError as exc:
+            raise HTTPException(
+                status_code=422, detail=_short_detail(exc, "invalid sessions")
+            ) from exc
+        except OSError as exc:
+            logger.exception("failed to save sessions")
+            raise HTTPException(
+                status_code=500,
+                detail=_short_detail(exc, "failed to save sessions"),
+            ) from exc
         return {"status": "ok"}
 
     @app.get("/api/model-info")

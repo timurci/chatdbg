@@ -21,6 +21,8 @@ Options:
 - `--port`: port (default `8000`).
 - `--device {auto,cpu,cuda}`: `auto` uses CUDA when available, else CPU
   (default `auto`).
+- `--data-dir` / `CHATDBG_DATA_DIR`: directory for persisted sessions
+  (see “Session persistence” below).
 
 The model must provide a chat template; models without one are rejected
 at startup. To switch models, stop the server and restart it with a
@@ -36,11 +38,53 @@ ignored with a startup warning — fall back to the built-in defaults
 repetition penalty 1.0, no seed). All defaults remain visible and
 editable; restart the server to pick up a different model's defaults.
 
+## Session persistence
+
+Sessions are saved automatically (debounced) to JSON files on the server,
+so they survive a browser refresh and a server restart — provided the
+data directory is retained. The complete state is restored verbatim on
+load: the session list and order, the active session, the session
+counter, and per session its name, system prompt, messages, tool
+definitions, generation options, and last generation result. A save
+status indicator in the header shows whether the latest edits are saved.
+
+The data directory is resolved in this order:
+
+1. `--data-dir` flag, then
+2. `CHATDBG_DATA_DIR` environment variable, then
+3. `$XDG_DATA_HOME/chatdbg`, or `~/.local/share/chatdbg` when
+   `XDG_DATA_HOME` is unset.
+
+File layout inside the data directory:
+
+- `state.json` — `{"version": 1, "activeSessionId", "sessionCounter"}`.
+- `sessions/session-<n>.json` — one file per session
+  (`{"version": 1, "id", "name", "systemPrompt", "messages", "tools",
+  "options", "result"}`).
+
+Only version 1 files are loaded; unreadable or invalid session files are
+skipped with a warning in the server log while the remaining sessions
+still load. To back up your sessions, copy the data directory. To reset,
+stop the server and delete the data directory; sessions are recreated
+fresh on the next start.
+
+When running in a container, mount a persistent volume at the data
+directory (pass e.g. `--data-dir /data` or set `CHATDBG_DATA_DIR=/data`):
+without a volume the directory lives on the container's ephemeral
+filesystem and sessions are lost when the container is recreated.
+
 ## Mock tools
 
-You can define tools per session (name, description, and parameters as a
-JSON Schema) in the Tools panel. The definitions are passed to the model
-through the chat template's `tools=` argument in the standard
+You can define tools per session in the Tools panel: click “Add tool”
+(or “Edit” on a saved tool) to open a structured modal where you enter
+the tool name and description and a list of parameter rows — each with
+a name, a type (`string`, `integer`, `number`, `boolean`, or `array`),
+a required flag, and a description, plus a regex `pattern` for string
+parameters and a scalar item type for array parameters. The JSON
+Schema sent to the model is generated deterministically from those
+rows (and shown read-only in the modal); you never hand-write JSON
+Schema. The generated definitions are passed to the model through the
+chat template's `tools=` argument in the standard
 `{"type": "function", "function": {...}}` shape — they are shown to the
 model for observation only: nothing is executed, there is no mock result
 and no follow-up generation round. If a model's chat template ignores
