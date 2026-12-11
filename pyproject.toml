@@ -7,6 +7,7 @@ name = "chatdbg"
 version = "0.1.0"
 description = "Local Hugging Face chat token inspector"
 readme = "README.md"
+license = "Apache-2.0"
 requires-python = ">=3.11,<3.13"
 dependencies = [
   "fastapi",
