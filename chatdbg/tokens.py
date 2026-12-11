@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Sequence
 
-from chat_debug.types import TokenPiece
+from chatdbg.types import TokenPiece
 
 
 def visualize_piece(text: str) -> str:

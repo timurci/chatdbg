@@ -4,8 +4,8 @@ import argparse
 import os
 from collections.abc import Sequence
 
-from chat_debug.runtime import HuggingFaceRuntime
-from chat_debug.types import ChatTemplateMissingError
+from chatdbg.runtime import HuggingFaceRuntime
+from chatdbg.types import ChatTemplateMissingError
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -46,7 +46,7 @@ def main(argv: Sequence[str] | None = None) -> None:
 
     import uvicorn
 
-    from chat_debug.app import create_app
+    from chatdbg.app import create_app
 
     try:
         app = create_app(runtime)

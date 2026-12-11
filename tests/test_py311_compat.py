@@ -3,10 +3,10 @@ from __future__ import annotations
 import ast
 from pathlib import Path
 
-PACKAGE_DIR = Path(__file__).resolve().parent.parent / "chat_debug"
+PACKAGE_DIR = Path(__file__).resolve().parent.parent / "chatdbg"
 
 
-def test_chat_debug_parses_as_python_311() -> None:
+def test_chatdbg_parses_as_python_311() -> None:
     for path in sorted(PACKAGE_DIR.rglob("*.py")):
         try:
             ast.parse(

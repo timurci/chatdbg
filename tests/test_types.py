@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import pytest
 
-from chat_debug.types import MAX_SEED, GenerationOptions
+from chatdbg.types import MAX_SEED, GenerationOptions
 
 
 def test_seed_at_max_accepted() -> None:

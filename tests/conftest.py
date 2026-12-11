@@ -5,9 +5,9 @@ import re
 import pytest
 from fastapi.testclient import TestClient
 
-from chat_debug.app import create_app
-from chat_debug.tokens import segment_ids
-from chat_debug.types import (
+from chatdbg.app import create_app
+from chatdbg.tokens import segment_ids
+from chatdbg.types import (
     ChatTemplateMissingError,
     GenerationError,
     GenerationOptions,

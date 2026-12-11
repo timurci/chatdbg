@@ -4,8 +4,8 @@ import threading
 from collections.abc import Sequence
 from typing import Any
 
-from chat_debug.tokens import segment_ids
-from chat_debug.types import (
+from chatdbg.tokens import segment_ids
+from chatdbg.types import (
     ChatTemplateMissingError,
     GenerationError,
     GenerationOptions,

@@ -4,7 +4,7 @@ import pytest
 from conftest import FakeRuntime
 from fastapi.testclient import TestClient
 
-from chat_debug.app import create_app
+from chatdbg.app import create_app
 
 REQUIRED_UI_IDS = [
     "session-list",
@@ -213,7 +213,7 @@ def test_chat_rejects_unknown_message_and_top_level_fields(client: TestClient) -
 
 
 def test_chat_accepts_seed_at_max(client: TestClient) -> None:
-    from chat_debug.types import MAX_SEED
+    from chatdbg.types import MAX_SEED
 
     response = client.post(
         "/api/chat",
@@ -242,7 +242,7 @@ def test_generation_error_maps_to_500_without_traceback() -> None:
 
 
 def test_generation_error_detail_is_bounded() -> None:
-    from chat_debug.types import GenerationError
+    from chatdbg.types import GenerationError
 
     class LongErrorRuntime(FakeRuntime):
         def generate(self, messages, options):
@@ -298,7 +298,7 @@ def test_index_serves_ui_with_required_ids(client: TestClient) -> None:
 def test_missing_static_fails_loudly_at_app_creation(
     tmp_path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    import chat_debug.app as app_module
+    import chatdbg.app as app_module
 
     monkeypatch.setattr(app_module, "STATIC_DIR", tmp_path)
     with pytest.raises(RuntimeError, match=r"index\.html"):
@@ -313,8 +313,8 @@ def test_missing_any_static_file_fails_loudly_at_app_creation(
 ) -> None:
     import re
 
-    import chat_debug.app as app_module
-    from chat_debug.app import REQUIRED_STATIC_FILES
+    import chatdbg.app as app_module
+    from chatdbg.app import REQUIRED_STATIC_FILES
 
     for name in REQUIRED_STATIC_FILES:
         if name != missing:
@@ -339,7 +339,7 @@ def test_static_assets_served(client: TestClient) -> None:
 
 
 def test_build_parser_defaults() -> None:
-    from chat_debug.cli import build_parser
+    from chatdbg.cli import build_parser
 
     args = build_parser().parse_args(["--model", "some/model"])
     assert args.model == "some/model"
@@ -349,7 +349,7 @@ def test_build_parser_defaults() -> None:
 
 
 def test_build_parser_custom_values() -> None:
-    from chat_debug.cli import build_parser
+    from chatdbg.cli import build_parser
 
     args = build_parser().parse_args(
         ["--model", "m", "--host", "0.0.0.0", "--port", "9000", "--device", "cpu"]
@@ -358,7 +358,7 @@ def test_build_parser_custom_values() -> None:
 
 
 def test_main_requires_model_flag_or_env(monkeypatch: pytest.MonkeyPatch) -> None:
-    from chat_debug.cli import main
+    from chatdbg.cli import main
 
     monkeypatch.delenv("CHAT_DBG_MODEL", raising=False)
     with pytest.raises(SystemExit):
@@ -370,7 +370,7 @@ def test_main_uses_env_model_and_serves_without_real_server(
 ) -> None:
     import uvicorn
 
-    from chat_debug import cli
+    from chatdbg import cli
 
     monkeypatch.setenv("CHAT_DBG_MODEL", "env/model")
     captured: dict = {}
@@ -406,8 +406,8 @@ def test_main_missing_static_exits_cleanly_not_traceback(
 ) -> None:
     import uvicorn
 
-    import chat_debug.app as app_module
-    from chat_debug import cli
+    import chatdbg.app as app_module
+    from chatdbg import cli
 
     monkeypatch.setattr(app_module, "STATIC_DIR", tmp_path)
     monkeypatch.setattr(

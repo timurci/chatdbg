@@ -4,8 +4,8 @@ import copy
 
 import pytest
 
-from chat_debug.runtime import HuggingFaceRuntime, _resolve_device
-from chat_debug.types import (
+from chatdbg.runtime import HuggingFaceRuntime, _resolve_device
+from chatdbg.types import (
     ChatTemplateMissingError,
     GenerationError,
     GenerationOptions,
@@ -268,7 +268,7 @@ def test_generate_accepts_batch_encoding_mapping() -> None:
 
 def test_seed_generate_succeeds(monkeypatch: pytest.MonkeyPatch) -> None:
     applied: list[int] = []
-    monkeypatch.setattr("chat_debug.runtime._apply_seed", applied.append)
+    monkeypatch.setattr("chatdbg.runtime._apply_seed", applied.append)
     runtime, _, _ = make_runtime()
     result = runtime.generate(
         MESSAGES, GenerationOptions(do_sample=False, seed=42, max_new_tokens=8)
@@ -280,7 +280,7 @@ def test_seed_generate_succeeds(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def test_seed_not_applied_when_unset(monkeypatch: pytest.MonkeyPatch) -> None:
     applied: list[int] = []
-    monkeypatch.setattr("chat_debug.runtime._apply_seed", applied.append)
+    monkeypatch.setattr("chatdbg.runtime._apply_seed", applied.append)
     runtime, _, _ = make_runtime()
     runtime.generate(MESSAGES, GenerationOptions(do_sample=False, max_new_tokens=8))
     assert applied == []

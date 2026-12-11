@@ -1,4 +1,4 @@
-from chat_debug.tokens import segment_ids, visualize_piece
+from chatdbg.tokens import segment_ids, visualize_piece
 
 
 def test_visualize_piece_maps_whitespace() -> None:

@@ -10,7 +10,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field
 
-from chat_debug.types import (
+from chatdbg.types import (
     MAX_SEED,
     ChatRuntime,
     ChatTemplateMissingError,
